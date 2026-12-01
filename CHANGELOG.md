@@ -25,6 +25,7 @@
 - **开箱即用的图形界面**：`start.bat`（Windows）/ `start.command`（macOS）/ `start.sh`（Linux）双击运行，自动建虚拟环境、装依赖并打开工作台，不用记命令。
 - **免安装版本**：`packaging/` 提供 PyInstaller 入口与 spec，`.github/workflows/release.yml` 在打 tag 时构建 Windows / macOS / Linux 单文件程序并挂到 Release，使用者双击即用、无需 Python。
 - **真实稿件示例** `examples/blog-post.md`：一篇按博客写的 Zotero 插件教程（无 `---`、7 张截图），原样构建得到 10 页，作为「不是幻灯片也能用」的回归样本。
+- **文档改版**：README 把「为什么做这个」改成「特点」，安装章节改为「先下免安装版、再说双击脚本与 pip」；另加 `QUICKSTART.md`（一页版：下载 → 双击 → 拖文件 → 导出）。
 
 ### 变更
 

@@ -13,19 +13,23 @@
 
 ![SlideForge 生成的幻灯片：上方论文白，下方夜幕深色](docs/preview.png)
 
+> 只想先跑起来看一眼？[QUICKSTART.md](QUICKSTART.md) 是一页版：下载、双击、拖文件、导出，四步。
+
 ---
 
-## 为什么做这个
+## 特点
 
-用 Markdown 写讲义、周报、论文答辩稿很舒服，但交出去的东西通常还是 `.pptx`。现成方案大多只给一份 HTML 网页（要联网、要演示环境），或者把整页渲染成图片贴进 PPT（没法改字、不能换字体）。
+**每段字都能改。** 生成的 pptx 里没有一张整页截图：标题、正文、列表、表格都是原生文本框与表格，措辞、字号、配色能在 PowerPoint / WPS 里直接改，改完就交，不用回源码重出一遍。
 
-SlideForge 的思路是：
+**排版不用你操心。** 标题层级、行距、页边距、字号自适应都由渲染器算。一页装不下时按真实字体度量自动拆页（新页标「（续）」），而不是把字压在一起；内容少时自动放大并垂直居中，不会留半页空白。
 
-1. **一份内容，两条渲染路径**：Markdown/JSON → 中间 AST → ① python-pptx 生成原生 PPTX ② 浏览器实时预览；
-2. **排版交给程序**：标题层级、行距、留白、字号自适应、溢出收缩都由渲染器算，不用手动对齐；
-3. **公式真的能看**：LaTeX 由 matplotlib mathtext 渲染成透明 PNG（装了 TeX 会自动切到 `latex + dvipng`），矩阵、`cases`、多行对齐都能画。
+**公式不是占位符。** 行内、独立、矩阵、`cases`、多行 `aligned`、`\text{中文}` 都能画，独立公式右侧自动编号（图 1 / 表 1 同理）。默认用无需装 TeX 的 mathtext，检测到 `latex + dvipng` 会自动切过去。
 
-## 特性
+**不是按幻灯片写的稿子也能直接用。** 博客、周报、论文草稿没有 `---`，就按标题自动分页；一张图占一页，超宽截图改成通栏。一篇 28 行、7 张截图的博客原文原样丢进去，出来就是 10 页。
+
+**一份内容，两条渲染路径。** Markdown / LaTeX / JSON → 中间 AST → ① python-pptx 出原生 PPTX ② 浏览器实时预览。两者共用同一份分页结果，**预览页数和导出页数永远一致**。
+
+### 功能一览
 
 - **输入**：Markdown（含 YAML frontmatter）、LaTeX（beamer / article）、JSON、YAML
 - **输出**：16:9 `.pptx`，文字可编辑，支持备注（演讲者视图可直接看到）
@@ -36,13 +40,33 @@ SlideForge 的思路是：
 - **两种风格**：`--style paper`（论文白：白底、三线表、图注编号）与 `--style dark`（夜幕深色），另附 4 套主题与自定义主题 JSON
 - **自适应**：内容少时自动放大字号并垂直居中，内容多时逐级收缩，极端情况下压缩排版并给出警告
 - **自动分页**：一页放不下就按内容拆成「（续）」页，而不是把文字压在一起或丢掉截图；一张图占一页，超宽截图自动满宽
-- **两种用法**：命令行 `slideforge build`，或本地 Web 工作台（拖拽上传 → 实时预览 → 一键下载）
-
-![Web 工作台](docs/workbench.png)
+- **两种用法**：免安装的图形界面（拖拽上传 → 实时预览 → 一键下载），或命令行 `slideforge build`
 
 ---
 
-## 安装
+## 下载与安装
+
+### 方式一：下载免安装版（推荐，不用装 Python）
+
+| 系统 | 下载哪个文件 |
+| --- | --- |
+| Windows 10 / 11（64 位） | `SlideForge-windows-x64.exe` |
+| macOS（Apple Silicon，M1 及以上） | `SlideForge-macos-arm64` |
+| Linux（x86_64） | `SlideForge-linux-x64` |
+
+1. 打开 [Releases](https://github.com/jingling000/slideforge/releases)，下载上面表格里对应系统的那个文件。
+2. 双击运行。单个文件要先解压到临时目录，等几秒，浏览器会自动打开工作台（终端里会打印地址，通常是 `http://127.0.0.1:8765`；端口被占用时自动换一个）。
+3. 把 `.md` 拖到左边，右边看预览，右上角点「生成 PPTX」下载。
+
+- 不用装 Python、不用联网、不用装任何依赖；关掉窗口就退出，不会常驻后台。
+- Windows 第一次可能弹 SmartScreen（未做代码签名）：点「更多信息」→「仍要运行」。
+- macOS 如果提示「无法验证开发者」：右键 → 打开；或在终端执行 `xattr -dr com.apple.quarantine SlideForge`。
+
+### 方式二：双击启动脚本（有源码，机器上有 Python 3.9+）
+
+把仓库下载或克隆下来，直接双击 `start.bat`（Windows）/ `start.command`（macOS）/ `start.sh`（Linux）。脚本会自己建 `.venv`、装依赖、打开浏览器：第一次约 1–3 分钟（看网速），之后秒开。安装过程不刷屏，日志写在 `.venv/install.log`，只在失败时回显末尾几行。
+
+### 方式三：pip 安装（命令行与二次开发）
 
 ```bash
 git clone https://github.com/jingling000/slideforge.git
@@ -52,9 +76,25 @@ pip install -e ".[web]"      # 只要命令行可以去掉 [web]
 
 需要 Python 3.9+。首次渲染公式会加载 matplotlib，大约 1–2 秒，之后有磁盘缓存。
 
-不想碰命令行？下载 [Releases](https://github.com/jingling000/slideforge/releases) 里的免安装版本，或者双击仓库里的 `start.bat` / `start.command`——后者会自己建虚拟环境、装依赖、打开浏览器。
+三种方式用的是同一份代码，界面和生成的 pptx 完全一样。
 
-## 快速开始
+## 工作台怎么用
+
+工作台就是一个本地网页：左边拖进文件（或者直接粘贴内容），右边实时预览，顶部点风格，右上角「生成 PPTX」下载。上面三种安装方式打开的都是它——`slideforge serve` 也可以，默认 `http://127.0.0.1:8000`。
+
+![Web 工作台](docs/workbench.png)
+
+界面里能做的事：
+
+- 四个输入标签页：**Markdown / LaTeX / JSON·YAML**，粘一段 `\documentclass…` 进去会自动按 LaTeX 解析；
+- 把 `.md` 和它的 `assets/` 一起拖进来（子目录会保留），找不到图时会在提示条里告诉你；
+- 两张风格卡「论文白 / 夜幕深色」一点就换，实时预览按 16:9 画，**页数和导出完全一致**；
+- 右上角「生成 PPTX」直接下载，页数写在按钮旁边；缺图、公式降级这类警告显示在底部；
+- 「示例」按钮可以一键载入 demo，先看效果再动手。
+
+关掉那个终端窗口（或 `Ctrl+C`，免安装版直接关窗口）就退出，不会常驻后台。
+
+## 命令行快速开始
 
 ```bash
 slideforge demo -o demo.md                      # 生成一份 Markdown 示例
@@ -72,26 +112,6 @@ from slideforge import render
 
 render(open("demo.md", encoding="utf-8").read(), "demo.pptx", filename="demo.md", theme="thesis")
 ```
-
-## 不写代码也能用（图形界面）
-
-工作台就是一个网页界面：左边拖进文件（也可以直接粘贴内容），右边实时预览，顶部点风格，右上角「生成 PPTX」下载。**不会 Python 也能用**，三种打开方式挑一种：
-
-| 方式 | 适合谁 | 需要装什么 |
-| --- | --- | --- |
-| 双击 `start.bat`（Windows）、`start.command`（macOS）、`start.sh`（Linux） | 手上有这份源码 | 只需要装一次 Python 3.9+，脚本会自己建环境、装依赖、开浏览器 |
-| 下载 [Releases](https://github.com/jingling000/slideforge/releases) 里的 `SlideForge-windows-x64.exe` / `SlideForge-macos-arm64` | 只想用，不想碰命令行 | 什么都不用装，双击即用（单文件，首次打开稍慢几秒） |
-| `slideforge serve` | 开发者 | `pip install -e ".[web]"` |
-
-界面里能做的事：
-
-- 四个输入标签页：**Markdown / LaTeX / JSON·YAML**，粘一段 `\documentclass…` 进去会自动按 LaTeX 解析；
-- 把 `.md` 和它的 `assets/` 一起拖进来（子目录会保留），找不到图时会在提示条里告诉你；
-- 两张风格卡「论文白 / 夜幕深色」一点就换，实时预览按 16:9 画，**页数和导出完全一致**；
-- 右上角「生成 PPTX」直接下载，页数写在按钮旁边；缺图、公式降级这类警告显示在底部；
-- 「示例」按钮可以一键载入 demo，先看效果再动手。
-
-关掉那个终端窗口（或 `Ctrl+C`）就退出，不会常驻后台。
 
 ## Markdown 怎么写
 
@@ -432,6 +452,8 @@ slideforge/
 ├─ examples/         paper.md / gnn-talk.tex（同一份科研报告）/ blog-post.md（博客原文）/ demo.md / demo.json / 配图
 ├─ packaging/        PyInstaller 入口与 spec（打单文件免安装版）
 ├─ launch.py         start.bat / start.command 调用的引导脚本
+├─ README.md         详细文档（本文件）
+├─ QUICKSTART.md     一页版：下载、双击、拖文件、导出
 ├─ docs/             README 用的截图（由 tools/pptx_preview.py 与浏览器截取）
 ├─ tools/            pptx_preview.py：把 pptx 近似渲染成 PNG，用于开发时肉眼验收
 └─ tests/            pytest
@@ -471,11 +493,9 @@ python tools/pptx_preview.py out.pptx -o previews       # 把产物渲染成 PNG
 
 **SlideForge turns Markdown, LaTeX (beamer/article), JSON or YAML into a real, editable PowerPoint deck.** It parses your document into a slide AST, then renders it twice: once to a native `.pptx` with python-pptx, once to a live browser preview. LaTeX (inline & display, matrices, cases, aligned blocks, even Chinese labels), syntax-highlighted code, tables, images and two-column layouts are all supported.
 
-Pick a look with `--style`: **`paper`** is a quiet white research layout — booktabs tables, auto-numbered figures and tables (图 1 / 表 1), equation numbers, a small section label above every title — while **`dark`** is a deep-navy deck with a gradient cover, built for tech talks. Four more themes and JSON theme files are included, plus a local FastAPI workbench where you can drag a file in and click "generate".
+**Get started — no Python required.** Grab the standalone app from [Releases](https://github.com/jingling000/slideforge/releases) (`SlideForge-windows-x64.exe`, `SlideForge-macos-arm64`, `SlideForge-linux-x64`), double-click it, and your browser opens a local workbench: drag a `.md` in, watch the 16:9 preview, hit "生成 PPTX" to download. On Windows, SmartScreen may ask once — "More info" → "Run anyway".
 
-You do not have to write for slides: `examples/blog-post.md` is a plain blog post with no page breaks and seven screenshots, and `slideforge build examples/blog-post.md` still yields a 10-slide deck (one screenshot per page, captions numbered, long sections continued on a new page).
-
-No Python needed if you grab the standalone build from Releases (Windows / macOS / Linux), or just double-click `start.bat` (`start.command` on macOS): it bootstraps a venv, installs the extras and opens the workbench in your browser.
+Other ways in: double-click `start.bat` (`start.command` on macOS) inside the repo to bootstrap a venv and open the same workbench, or install from source:
 
 ```bash
 pip install -e ".[web]"
@@ -483,6 +503,10 @@ slideforge demo -o demo.md && slideforge build demo.md   # -> demo.pptx
 slideforge build examples/gnn-talk.tex --style paper      # LaTeX / beamer input
 slideforge serve                                          # workbench on :8000
 ```
+
+Pick a look with `--style`: **`paper`** is a quiet white research layout — booktabs tables, auto-numbered figures and tables (图 1 / 表 1), equation numbers, a small section label above every title — while **`dark`** is a deep-navy deck with a gradient cover, built for tech talks. Four more themes and JSON theme files are included.
+
+You do not have to write for slides: `examples/blog-post.md` is a plain blog post with no page breaks and seven screenshots, and `slideforge build examples/blog-post.md` still yields a 10-slide deck (one screenshot per page, captions numbered, long sections continued on a new page).
 
 MIT licensed. Contributions welcome.
 
