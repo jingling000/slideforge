@@ -13,7 +13,16 @@ from typing import List, Optional
 from . import __version__
 from .builder import build_deck
 from .parser import DECK_SAMPLE, ParseError, parse_any, parse_markdown
-from .themes import DEFAULT_THEME_NAME, THEME_ORDER, get_theme, load_theme, theme_summary
+from .themes import (
+    DEFAULT_THEME_NAME,
+    STYLE_PRESETS,
+    THEME_ORDER,
+    get_theme,
+    load_theme,
+    resolve_style,
+    style_summary,
+    theme_summary,
+)
 
 
 def _read(path: str) -> str:
@@ -33,6 +42,8 @@ def cmd_build(args: argparse.Namespace) -> int:
         return 2
 
     theme_name = args.theme or deck["meta"].get("theme") or DEFAULT_THEME_NAME
+    if getattr(args, "style", None):
+        theme_name = resolve_style(args.style)
     try:
         theme = load_theme(theme_name)
     except Exception as exc:
@@ -76,8 +87,13 @@ def cmd_parse(args: argparse.Namespace) -> int:
 
 
 def cmd_themes(args: argparse.Namespace) -> int:
+    print("风格预设（--style）")
+    for st in style_summary():
+        print(f"  {st['id']:<8} {st['label']:<10} → {st['theme']:<10} {st['description']}")
+    print("\n全部主题（-t/--theme）")
     for t in theme_summary():
-        print(f"{t['name']:<10} {t['label']:<16} {t['description']}")
+        mark = "*" if t["name"] == DEFAULT_THEME_NAME else " "
+        print(f"{mark} {t['name']:<10} {t['label']:<16} {t['description']}")
     return 0
 
 
@@ -118,6 +134,11 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("input", help="输入的 .md / .json / .yaml 文件")
     b.add_argument("-o", "--output", help="输出 .pptx 路径")
     b.add_argument("-t", "--theme", help=f"主题名：{', '.join(THEME_ORDER)} 或主题 JSON 路径")
+    b.add_argument(
+        "--style",
+        choices=[p["id"] for p in STYLE_PRESETS],
+        help="风格预设：" + " / ".join(f"{p['id']}={p['label']}" for p in STYLE_PRESETS),
+    )
     b.add_argument("--accent", help="覆盖强调色，例如 #4F9CF9")
     b.add_argument("--bg", help="覆盖背景色")
     b.add_argument("--footer", help="页脚文字（默认取 frontmatter 的 footer/author）")

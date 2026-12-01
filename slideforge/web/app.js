@@ -18,6 +18,7 @@
     content: "",
     filename: "deck.md",
     theme: "thesis",
+    styles: [],
     mode: "md",
     deck: null,
     themes: [],
@@ -94,6 +95,7 @@
       `--sf-border:${c.border}`,
       `--sf-code-bg:${c.code_bg}`,
       `--sf-code-text:${c.code_text}`,
+      `--sf-rule:${c.table_rule || c.table_border}`,
       `--sf-thead-bg:${c.table_header_bg}`,
       `--sf-thead-text:${c.table_header_text}`,
       `--sf-math:${c.math}`,
@@ -176,15 +178,39 @@
     </div>`;
   }
 
+  const NUMERIC_CELL =
+    /^[-+±]?\s*\d[\d,　 ]*(?:\.\d+)?\s*(?:%|‰)?\s*(?:M|K|B|k|ms|s|GB|MB|TB|×|x|pt|px|nm|℃)?$/i;
+
+  function numericColumns(block) {
+    const out = new Set();
+    const rows = block.rows || [];
+    const ncols = Math.max((block.header || []).length, ...rows.map((r) => r.length), 0);
+    for (let c = 0; c < ncols; c++) {
+      const vals = rows.map((r) => plain(r[c] || [])).filter((v) => v.trim());
+      if (vals.length < 2) continue;
+      const hits = vals.filter((v) => NUMERIC_CELL.test(v.trim())).length;
+      if (hits >= Math.max(2, Math.floor(vals.length * 0.7))) out.add(c);
+    }
+    return out;
+  }
+
   function tableBlockHTML(block, theme) {
-    const head = (block.header || []).map((c) => `<th>${inlineHTML(c)}</th>`).join("");
+    const booktabs = theme && theme.table_style === "booktabs";
+    const numeric = booktabs ? numericColumns(block) : new Set();
+    const cellClass = (i) => (numeric.has(i) ? ' class="num"' : "");
+    const head = (block.header || [])
+      .map((c, i) => `<th${cellClass(i)}>${inlineHTML(c)}</th>`)
+      .join("");
     const rows = (block.rows || [])
-      .map((r) => `<tr>${r.map((c) => `<td>${inlineHTML(c)}</td>`).join("")}</tr>`)
+      .map((r) => `<tr>${r.map((c, i) => `<td${cellClass(i)}>${inlineHTML(c)}</td>`).join("")}</tr>`)
       .join("");
     const size = Math.min(sz(theme, "body", 19) * 0.86, 20.5);
-    return `<table class="s-table" style="--sf-table-size:${px(size)}">${
-      head ? `<thead><tr>${head}</tr></thead>` : ""
-    }<tbody>${rows}</tbody></table>`;
+    const cap = block.caption
+      ? `<div class="s-caption s-table-caption">${esc(block.caption)}</div>`
+      : "";
+    return `<div class="s-table-block">${cap}<table class="s-table${booktabs ? " booktabs" : ""}" style="--sf-table-size:${px(
+      size
+    )}">${head ? `<thead><tr>${head}</tr></thead>` : ""}<tbody>${rows}</tbody></table></div>`;
   }
 
   function imageBlockHTML(block, theme) {
@@ -205,7 +231,10 @@
 
   function mathBlockHTML(block) {
     const cap = block.caption ? `<div class="s-caption">${esc(block.caption)}</div>` : "";
-    return `<div class="s-math" style="flex:1;min-height:60px;font-size:${px(31)}">${mathHTML(block.tex || "", true)}${cap}</div>`;
+    const num = block.eq_no ? `<span class="s-eq-no">(${block.eq_no})</span>` : "";
+    return `<div class="s-math" style="flex:1;min-height:60px;font-size:${px(
+      31
+    )};padding-right:${num ? px(42) : 0}">${mathHTML(block.tex || "", true)}${num}${cap}</div>`;
   }
 
   function flowBlock(slide, theme, opts = {}) {
@@ -433,7 +462,35 @@
   }
 
   /* ------------------------------------------------------- DOM rendering */
+  function annotateDeck(deck, theme) {
+    // keep the raw text so switching themes never double-numbers a caption
+    let fig = 0;
+    let tbl = 0;
+    let eq = 0;
+    const labels = theme.caption_labels || {};
+    for (const slide of deck.slides || []) {
+      for (const b of slide.blocks || []) {
+        if (!b._raw) b._raw = { caption: b.caption || "", alt: b.alt || "" };
+        const raw = (b._raw.caption || (theme.caption_from_alt ? b._raw.alt : "") || "").trim();
+        const numbered = theme.number_captions && raw;
+        const prefix = (kind, n) => {
+          const label = labels[kind] || (kind === "table" ? "表" : "图");
+          return new RegExp("^" + label + "\\s*\\d+").test(raw) ? raw : `${label} ${n}\u3000${raw}`;
+        };
+        if (b.type === "image") {
+          b.caption = numbered ? prefix("figure", ++fig) : raw;
+        } else if (b.type === "table") {
+          b.caption = numbered ? prefix("table", ++tbl) : raw;
+        } else if (b.type === "math") {
+          b.caption = raw;
+          b.eq_no = theme.equation_numbers ? ++eq : null;
+        }
+      }
+    }
+  }
+
   function renderDeck(deck, theme) {
+    annotateDeck(deck, theme);
     state.deck = deck;
     state.themeObj = theme;
     const total = deck.slides.length;
@@ -522,6 +579,8 @@
       }
       const data = await res.json();
       state.themes = data.themes || state.themes;
+      state.styles = data.styles || state.styles;
+      paintStyleSwitch();
       paintThemePicker();
       renderDeck(data.deck, data.theme);
       const n = data.deck.slides.length;
@@ -595,22 +654,60 @@
   }
 
   /* ---------------------------------------------------------------- UI */
+  function paintStyleSwitch() {
+    const box = $("styleSwitch");
+    if (!box) return;
+    if (!state.styles.length) {
+      box.innerHTML = "";
+      return;
+    }
+    box.innerHTML = state.styles
+      .map((st) => {
+        const active = st.theme === state.theme;
+        return `<button class="style-card${active ? " active" : ""}" data-theme="${
+          st.theme
+        }" title="${esc(st.description || "")}">
+          <span class="style-thumb" style="background:${st.bg};border-color:${
+          st.dark ? "rgba(255,255,255,.25)" : "rgba(0,0,0,.14)"
+        }">
+            <b style="background:${st.title}"></b>
+            <i style="background:${st.accent}"></i>
+          </span>
+          <span><strong>${esc(st.label)}</strong><em>${esc(st.hint || "")}</em></span>
+        </button>`;
+      })
+      .join("");
+    box.querySelectorAll(".style-card").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.theme = btn.dataset.theme;
+        paintStyleSwitch();
+        paintThemePicker();
+        preview();
+      });
+    });
+  }
+
   function paintThemePicker() {
     const box = $("themePicker");
     if (!box || !state.themes.length) return;
-    box.innerHTML = state.themes
-      .map(
-        (t) => `<button class="theme-pill${t.name === state.theme ? " active" : ""}" data-theme="${t.name}" title="${esc(
-          t.description || ""
-        )}">
+    const presetThemes = new Set(state.styles.map((s) => s.theme));
+    const rest = state.themes.filter((t) => !presetThemes.has(t.name));
+    box.innerHTML =
+      (rest.length ? '<span class="picker-label">更多</span>' : "") +
+      rest
+        .map(
+          (t) => `<button class="theme-pill${t.name === state.theme ? " active" : ""}" data-theme="${
+            t.name
+          }" title="${esc(t.description || "")}">
           <span class="swatch" style="background:${t.bg};border-color:${t.accent}"></span>${esc(
-          (t.label || t.name).split(" ")[0]
-        )}</button>`
-      )
-      .join("");
+            (t.label || t.name).split(" ")[0]
+          )}</button>`
+        )
+        .join("");
     box.querySelectorAll(".theme-pill").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.theme = btn.dataset.theme;
+        paintStyleSwitch();
         paintThemePicker();
         preview();
       });
@@ -797,6 +894,8 @@
       const res = await fetch("/api/themes");
       const data = await res.json();
       state.themes = data.themes || [];
+      state.styles = data.styles || [];
+      paintStyleSwitch();
       paintThemePicker();
     } catch (e) {
       /* offline: keep defaults */

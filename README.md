@@ -8,9 +8,9 @@
 
 写 Markdown，导出 PowerPoint。公式、代码、表格、图片、分栏都由同一份内容生成，**生成的 pptx 里每一段文字都是可编辑的文本框**，不是一张张截图。
 
-默认主题是一张干净的白纸：白底、深墨标题、标题上方一行蓝色小标签，正文灰而不弱——科研报告、组会、答辩都能直接用；想换个风格还有五套配色。
+两种风格，一句话切换：**论文白**（白底、三线表、图注编号、公式编号，科研报告与答辩直接用）和**夜幕深色**（深底冷蓝、渐变封面，适合技术分享）。再往下还有四套配色可以挑。
 
-![SlideForge 生成的幻灯片](docs/preview.png)
+![SlideForge 生成的幻灯片：上方论文白，下方夜幕深色](docs/preview.png)
 
 ---
 
@@ -30,9 +30,9 @@ SlideForge 的思路是：
 - **输出**：16:9 `.pptx`，文字可编辑，支持备注（演讲者视图可直接看到）
 - **公式**：行内 `$...$`、独立 `$$...$$`；矩阵 `pmatrix/bmatrix/vmatrix`、`cases`、`aligned` 多行；公式里可以写中文（`\text{毛利率}`）
 - **代码**：自带轻量高亮（Python / JS / TS / Java / Go / Rust / C / C++ / SQL / Bash / JSON / YAML），不依赖 Pygments
-- **表格**：表头配色、斑马纹、按内容自动分配列宽
+- **表格**：三线表（论文风）或斑马纹表，按内容分配列宽，纯数字列自动右对齐
 - **版式**：封面、章节页、要点、代码、表格、图片、图文左右、引用、公式、两栏、结束页
-- **主题**：6 套内置主题 + 自定义主题 JSON（颜色、字体、字号全覆盖）；默认 `thesis` 论文白，白底、深墨标题、一小块蓝色小标签，专为科研报告留足呼吸感
+- **两种风格**：`--style paper`（论文白：白底、三线表、图注编号）与 `--style dark`（夜幕深色），另附 4 套主题与自定义主题 JSON
 - **自适应**：内容少时自动放大字号并垂直居中，内容多时逐级收缩，极端情况下压缩排版并给出警告
 - **两种用法**：命令行 `slideforge build`，或本地 Web 工作台（拖拽上传 → 实时预览 → 一键下载）
 
@@ -186,20 +186,29 @@ def build_deck(source: str, theme: str = "thesis"):
 ### 表格
 
 ```markdown
+<!-- caption: 各输入格式的支持情况 -->
+
 | 输入格式 | 支持情况 | 备注 |
 | --- | --- | --- |
 | Markdown | ✅ | 支持 frontmatter、公式、代码 |
 | JSON | ✅ | 结构化，适合程序生成 |
 ```
 
+- `<!-- caption: … -->` 写在表格**前一行**，会成为表题，并自动编号为「表 1」「表 2」；
+- 论文白主题下表格渲染成**三线表**：顶线、表头下线、底线，没有竖线与底纹；纯数字列自动右对齐；
+- JSON 里也可以直接给 `table.caption`。
+
 ### 图片
 
 ```markdown
+<!-- caption: 图 1 是自动编号，不写这一行也会用下面的说明文字 -->
+
 ![不同方案的召回率对比](assets/benchmark.png)
 ```
 
 - 相对路径按**源文件所在目录**解析；也可以写 `https://…`（可用 `SLIDEFORGE_ALLOW_REMOTE=0` 关闭）或 `data:image/...`；
 - 在 Web 工作台里把图片和 `.md` 一起拖进去即可：上传会保留子目录（`assets/benchmark.png` 还是原来的位置），整目录拖进来丢了上层目录时，也会按文件名自动补到对应路径；
+- `![说明](src)` 里的说明就是图注；论文白主题会自动加上「图 1」这样的编号（自己写了编号就不重复加）；
 - 找不到图片时会插入一个占位框并给出警告，不会报错退出；导出完成时工作台会把第一条警告显示在提示条里。
 
 ---
@@ -229,29 +238,46 @@ def build_deck(source: str, theme: str = "thesis"):
 
 每页支持的简写字段：`title`、`subtitle`、`paragraph`/`text`、`bullets`、`steps`（有序）、`code`、`table`、`image`、`math`、`quote`、`columns`、`blocks`/`content`（数组，按顺序追加）、`notes`、`bg`。字符串里的 `**加粗**`、`$公式$` 一样生效。YAML 用同样的结构即可（`slideforge build deck.yaml`）。
 
-## 主题
+## 风格与主题
+
+先在两种风格里选一个：
 
 ```bash
-slideforge themes          # 列出内置主题
-slideforge build demo.md -t academic
+slideforge build demo.md --style paper    # 论文白：白底、三线表、图表编号（默认）
+slideforge build demo.md --style dark     # 夜幕深色：深底、冷蓝、渐变封面
+```
+
+工作台顶部同样只有这两个大卡，点一下就切换，实时预览同步变化。
+
+| 风格 | 主题名 | 观感 | 适合 |
+| --- | --- | --- | --- |
+| `paper` 论文白 | `thesis` | 纯白底、深墨标题、三线表、图注编号 | 科研报告、答辩、项目评审（默认） |
+| `dark` 夜幕深色 | `midnight` | 深色底 + 冷蓝强调，封面有渐变与同心圆 | 技术分享、产品发布、线上直播 |
+
+想要别的味道，再用 `-t` 指定更细的主题：
+
+```bash
+slideforge themes                      # 列出全部主题
+slideforge build demo.md -t sepia      # 暖白纸感 + 朱砂
 slideforge build demo.md --accent "#FF0066" --bg "#0B1220"
 ```
 
-六套内置主题，**默认是 `thesis`（论文白）**：
-
 | 主题 | 观感 | 适合 |
 | --- | --- | --- |
-| `thesis` 论文白 | 纯白底、深墨标题、一小块蓝色标签，留白充裕，没有装饰图形 | 科研报告、答辩、项目评审（默认） |
-| `midnight` 夜幕 | 深色底 + 冷蓝强调，封面有同心圆装饰 | 技术分享、产品发布 |
-| `paper` 纸白 | 暖白纸感 + 朱砂，衬线字体 | 中文长文、人文类汇报 |
+| `sepia` 暖白 | 暖白纸感 + 朱砂，衬线字体 | 中文长文、人文类汇报 |
 | `academic` 学术 | 靛蓝 + 衬线，接近论文模板 | 学位答辩 |
 | `ocean` 海湾 | 浅蓝底 + 青色 | 数据分析、教学 |
 | `forest` 森林 | 墨绿底 + 荧光绿 | 环保、生物、可持续 |
 
-`thesis` 去掉了标题下的色块和封面装饰，改用几个排版开关（其他主题保持原样）：
+论文白把「期刊排版」的几件事做成了开关（其他主题保持原样）：
 
 | 键 | `thesis` | 其他主题 | 作用 |
 | --- | --- | --- | --- |
+| `table_style` | `booktabs` | `banded` | 三线表（无边线、无底纹）或斑马纹表 |
+| `number_captions` | `true` | `false` | 图注/表注自动编号：图 1、表 2 |
+| `equation_numbers` | `true` | `false` | 独立公式右侧加 `(1)` |
+| `caption_from_alt` | `true` | `false` | 把 `![说明](x.png)` 的说明当图注 |
+| `caption_labels` | `{figure: 图, table: 表}` | 同左 | 编号前缀，英文可换成 `Figure`/`Table` |
 | `title_top` | `1.52` | `0.62` | 标题起始位置（英寸），越大留白越多 |
 | `body_gap` | `0.5` | `0.32` | 标题与正文的间距 |
 | `title_rule` | `false` | `true` | 标题下是否加一条色条 |
@@ -284,7 +310,7 @@ slideforge build demo.md -t my-theme.json
 
 | 命令 | 说明 |
 | --- | --- |
-| `slideforge build <file> [-o out.pptx] [-t 主题] [--accent #hex] [--bg #hex] [--footer 文本] [--no-page-numbers] [--math-engine auto\|mathtext\|latex]` | 生成 pptx |
+| `slideforge build <file> [-o out.pptx] [--style paper\|dark] [-t 主题] [--accent #hex] [--bg #hex] [--footer 文本] [--no-page-numbers] [--math-engine auto\|mathtext\|latex]` | 生成 pptx |
 | `slideforge parse <file> [-o ast.json]` | 只解析，输出中间 AST，方便调试或二次开发 |
 | `slideforge serve [--host] [--port] [--no-open]` | 启动本地 Web 工作台 |
 | `slideforge themes` | 列出内置主题 |
@@ -300,7 +326,8 @@ slideforge build demo.md -t my-theme.json
 - `POST /api/convert` → multipart（`files` 可多个、`content`、`filename`、`theme`）返回 `.pptx`；
   响应头里 `X-Slide-Count` 是页数、`X-Warnings` 是 URL 编码的警告（缺图、公式降级等），
   文件名同时给 ASCII 兜底和 RFC 5987 编码，中文名不会乱码
-- `GET /api/themes`、`GET /api/sample`、`GET /api/health`，`/api/docs` 是自动生成的 Swagger
+- `GET /api/themes` → 全部主题 + 两个风格预设 `styles`（`paper` / `dark`）
+- `GET /api/sample`、`GET /api/health`，`/api/docs` 是自动生成的 Swagger
 
 ## 项目结构
 
@@ -353,7 +380,9 @@ python tools/pptx_preview.py out.pptx -o previews       # 把产物渲染成 PNG
 
 ## English
 
-**SlideForge turns Markdown, JSON or YAML into a real, editable PowerPoint deck.** It parses your document into a slide AST, then renders it twice: once to a native `.pptx` with python-pptx, once to a live browser preview. LaTeX (inline & display, matrices, cases, aligned blocks, even Chinese labels), syntax-highlighted code, tables, images and two-column layouts are all supported. Six built-in themes — the default `thesis` is a quiet white layout built for research reports, with a small section label above each title — plus JSON themes for your own brand, and a local FastAPI workbench where you can drag a file in and click "generate".
+**SlideForge turns Markdown, JSON or YAML into a real, editable PowerPoint deck.** It parses your document into a slide AST, then renders it twice: once to a native `.pptx` with python-pptx, once to a live browser preview. LaTeX (inline & display, matrices, cases, aligned blocks, even Chinese labels), syntax-highlighted code, tables, images and two-column layouts are all supported.
+
+Pick a look with `--style`: **`paper`** is a quiet white research layout — booktabs tables, auto-numbered figures and tables (图 1 / 表 1), equation numbers, a small section label above every title — while **`dark`** is a deep-navy deck with a gradient cover, built for tech talks. Four more themes and JSON theme files are included, plus a local FastAPI workbench where you can drag a file in and click "generate".
 
 ```bash
 pip install -e ".[web]"

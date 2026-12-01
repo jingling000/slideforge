@@ -335,9 +335,39 @@ class Renderer:
                     )
                 except Exception:
                     pass
+                self.draw_cell_rules(draw, cell, x_emu, y_emu, col_w, row_h)
                 self.draw_text(img, _CellProxy(cell, x_emu, y_emu, col_w, row_h))
                 x_emu += col_w
             y_emu += row_h
+
+    def draw_cell_rules(self, draw, cell, x, y, w, h) -> None:
+        """Draw the per-edge cell borders written by ``pptkit.set_cell_borders``."""
+        from pptx.oxml.ns import qn
+
+        tcPr = cell._tc.tcPr
+        if tcPr is None:
+            return
+        edges = {"a:lnL": ((x, y), (x, y + h)), "a:lnR": ((x + w, y), (x + w, y + h)),
+                 "a:lnT": ((x, y), (x + w, y)), "a:lnB": ((x, y + h), (x + w, y + h))}
+        for tag, (p0, p1) in edges.items():
+            ln = tcPr.find(qn(tag))
+            if ln is None:
+                continue
+            solid = ln.find(qn("a:solidFill"))
+            if solid is None:
+                continue
+            clr = solid.find(qn("a:srgbClr"))
+            if clr is None:
+                continue
+            val = clr.get("val") or "000000"
+            if len(val) != 6:
+                continue
+            rgb = tuple(int(val[i : i + 2], 16) for i in (0, 2, 4))
+            try:
+                width = max(1, int(round(self.px(int(ln.get("w") or 12700)))))
+            except Exception:
+                width = 1
+            draw.line([self.px(p0[0]), self.px(p0[1]), self.px(p1[0]), self.px(p1[1])], fill=rgb + (255,), width=width)
 
     def render(self, index: int) -> Image.Image:
         slide = self.prs.slides[index]

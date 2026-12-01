@@ -124,7 +124,7 @@ def test_heading_split_fallback():
 
 def test_json_deck():
     data = {
-        "meta": {"title": "JSON 演示", "theme": "paper"},
+        "meta": {"title": "JSON 演示", "theme": "sepia"},
         "slides": [
             {"title": "封面"},
             {"layout": "bullets", "title": "要点", "bullets": ["一", {"text": "二", "level": 1}]},

@@ -24,7 +24,7 @@ def test_default_theme_is_thesis():
 
 
 def test_other_themes_keep_decorations():
-    for name in ("midnight", "paper", "academic", "ocean", "forest"):
+    for name in ("midnight", "sepia", "academic", "ocean", "forest"):
         theme = get_theme(name)
         assert theme["title_rule"] is True
         assert theme["decor"] is True

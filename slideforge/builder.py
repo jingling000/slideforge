@@ -27,6 +27,7 @@ from .pptx_kit import (
     reset_table_style,
     set_bullet,
     set_cell_border,
+    set_cell_borders,
     set_cell_margins,
     set_fill_alpha,
     set_letter_spacing,
@@ -99,6 +100,12 @@ class DeckBuilder:
         self.kicker_from_section = bool(theme.get("kicker_from_section", False))
         self.image_border = bool(theme.get("image_border", False))
         self.body_gap = float(theme.get("body_gap", 0.32) or 0.32)
+        # academic niceties: booktabs tables, numbered figures / tables / equations
+        self.table_style = str(theme.get("table_style", "banded") or "banded")
+        self.number_captions = bool(theme.get("number_captions", False))
+        self.equation_numbers = bool(theme.get("equation_numbers", False))
+        self.caption_from_alt = bool(theme.get("caption_from_alt", False))
+        self.caption_labels = dict(theme.get("caption_labels") or {"figure": "图", "table": "表"})
         self.math = math_renderer or MathRenderer()
         self.resolver = resolver or AssetResolver(base_dir)
         self.measurer = default_measurer()
@@ -109,6 +116,9 @@ class DeckBuilder:
         self._last_flow_bottom = 0.0
         self._page_no = 0
         self._page_title = ""
+        self._fig_no = 0
+        self._tbl_no = 0
+        self._eq_no = 0
 
     # ------------------------------------------------------------------
     # entry point
@@ -566,18 +576,24 @@ class DeckBuilder:
             return lines * code_size * 1.42 / 72.0 + 0.52 + (0.34 if block.get("caption") else 0)
         if t == "table":
             rows = len(block.get("rows") or []) + (1 if block.get("header") else 0)
-            return max(0.4, rows) * min(0.5, size * 1.9 / 72.0) + 0.16
+            cap = 0.46 if block.get("caption") else 0.0
+            if self.table_style == "booktabs":
+                # rows cannot render shorter than text + cell margins, so reserve that
+                return max(0.4, rows) * 0.44 + 0.22 + cap
+            return max(0.4, rows) * min(0.5, size * 1.9 / 72.0) + 0.16 + cap
         if t == "quote":
             return self._text_height(block.get("inlines", []), size * 1.12, w - 0.5, 1.5) + 0.35
         if t == "math":
             img = self.math.render(block.get("tex", ""), color=self.colors["math"], font_size=size * 1.3)
             if img.width:
-                hh = min(2.6, max(0.9, (w * 0.72) / max(img.aspect, 0.15)))
+                # displayed height is bounded by the slide width, but it shrinks a
+                # little with the type size, which is what auto-fit relies on
+                hh = min(2.4, max(0.6, (w * 0.58) / max(img.aspect, 0.15))) * (size / 19.0) ** 0.5
             else:
                 hh = 1.2
             return hh + (0.36 if block.get("caption") else 0) + 0.1
         if t == "image":
-            return min(w * 0.62, 3.6) + (0.3 if block.get("caption") else 0)
+            return min(w * 0.68, 4.1) + self._caption_height(self._caption_source(block), w)
         if t == "divider":
             return 0.3
         return 0.4
@@ -829,14 +845,70 @@ class DeckBuilder:
             run.text = block["caption"]
             set_run_font(run, family=self.fonts["body"], ea_family=self.fonts["ea"], size_pt=self.sizes["small"], color=colors["muted"])
 
-    def _draw_table(self, slide, block, x: float, y: float, w: float, h: float, size: float) -> None:
+    # ---------------------------------------------------------------- tables
+    _NUMERIC_CELL_RE = re.compile(
+        r"^[-+±]?\s*\d[\d,　 ]*(?:\.\d+)?\s*(?:%|‰)?\s*(?:M|K|B|k|ms|s|ms|GB|MB|TB|×|x|pt|px|nm|℃)?$",
+        re.I,
+    )
+
+    def _numeric_columns(self, rows: List[List[Any]], ncols: int) -> set:
+        """Columns whose body cells are (mostly) numbers — right align them."""
+        out = set()
+        for c in range(ncols):
+            vals = [plain_text(r[c]).strip() for r in rows if c < len(r) and plain_text(r[c]).strip()]
+            if len(vals) < 2:
+                continue
+            hits = sum(1 for v in vals if self._NUMERIC_CELL_RE.match(v))
+            if hits >= max(2, int(len(vals) * 0.7)):
+                out.add(c)
+        return out
+
+    def _numbered(self, caption: str, kind: str) -> str:
+        """Prefix a caption with 图 1 / 表 2 when the theme numbers captions."""
+        caption = (caption or "").strip()
+        if not caption or not self.number_captions:
+            return caption
+        label = str(self.caption_labels.get(kind) or "").strip()
+        if not label:
+            return caption
+        if re.match(rf"^{re.escape(label)}\s*\d+", caption) or re.match(r"^(?:fig(?:ure)?|tab(?:le)?|eq)\b\.?\s*\d+", caption, re.I):
+            return caption
+        if kind == "figure":
+            self._fig_no += 1
+            n = self._fig_no
+        elif kind == "table":
+            self._tbl_no += 1
+            n = self._tbl_no
+        else:
+            return caption
+        return f"{label} {n}\u3000{caption}"
+
+    def _draw_caption(self, slide, x: float, y: float, w: float, text: str, kind: str = "figure", anchor: str = "middle") -> None:
+        if not text:
+            return
+        color = self.colors["text"] if kind == "table" else self.colors["muted"]
+        box, tf = add_textbox(slide, x, y, w, 0.3, anchor=anchor)
+        p = tf.paragraphs[0]
+        p.alignment = PP_ALIGN.CENTER
+        run = p.add_run()
+        run.text = text
+        set_run_font(run, family=self.fonts["body"], ea_family=self.fonts["ea"], size_pt=self.sizes["small"], color=color)
+
+    def _draw_table(self, slide, block, x: float, y: float, w: float, h: float, size: float) -> float:
         colors = self.colors
         header = block.get("header") or []
         rows = block.get("rows") or []
         ncols = max(len(header), max((len(r) for r in rows), default=0), 1)
         all_rows = ([header] if header else []) + rows
         if not all_rows:
-            return
+            return y
+        booktabs = self.table_style == "booktabs"
+        caption = block.get("caption") or ""
+        cap_h = 0.0
+        if caption:
+            # table captions sit above the rules, the way journals typeset them
+            self._draw_caption(slide, x, y + 0.04, w, self._numbered(caption, "table"), kind="table", anchor="bottom")
+            cap_h = 0.46
         # column widths weighted by content length
         weights = []
         for c in range(ncols):
@@ -849,8 +921,8 @@ class DeckBuilder:
         widths = [w * weight / total_w for weight in weights]
         font_size = min(size * 0.86, 15.5)
         nrows = len(all_rows)
-        row_h = min(0.52, max(0.34, (h - 0.05) / max(1, nrows)))
-        tbl_shape = slide.shapes.add_table(nrows, ncols, Inches(x), Inches(y), Inches(w), Inches(row_h * nrows))
+        row_h = min(0.52, max(0.36 if booktabs else 0.32, (h - cap_h - 0.05) / max(1, nrows)))
+        tbl_shape = slide.shapes.add_table(nrows, ncols, Inches(x), Inches(y + cap_h), Inches(w), Inches(row_h * nrows))
         table = tbl_shape.table
         reset_table_style(table)
         for i, cw in enumerate(widths):
@@ -858,22 +930,38 @@ class DeckBuilder:
         for r in range(nrows):
             table.rows[r].height = Inches(row_h)
 
+        numeric = self._numeric_columns(rows, ncols) if booktabs else set()
+
         for r, row in enumerate(all_rows):
             is_head = bool(header) and r == 0
             for c in range(ncols):
                 cell = table.cell(r, c)
-                cell.fill.solid()
-                if is_head:
-                    cell.fill.fore_color.rgb = _rgb(colors["table_header_bg"])
+                if booktabs:
+                    # no fills, no vertical rules: only the three classic rules
+                    cell.fill.background()
                 else:
-                    cell.fill.fore_color.rgb = _rgb(colors["table_alt_bg"] if (r % 2 == 0 and r > 1) else colors["table_row_bg"])
+                    cell.fill.solid()
+                    if is_head:
+                        cell.fill.fore_color.rgb = _rgb(colors["table_header_bg"])
+                    else:
+                        cell.fill.fore_color.rgb = _rgb(colors["table_alt_bg"] if (r % 2 == 0 and r > 1) else colors["table_row_bg"])
                 cell.vertical_anchor = MSO_ANCHOR.MIDDLE
-                set_cell_margins(cell, 0.1, 0.1, 0.05, 0.05)
-                set_cell_border(cell, color=colors["table_border"], width_pt=0.75, edges=("B",) if not is_head else ("B",))
+                if booktabs:
+                    set_cell_margins(cell, 0.12, 0.12, 0.05, 0.05)
+                    rule = colors.get("table_rule") or colors["table_border"]
+                    if is_head:
+                        set_cell_borders(cell, {"T": (rule, 1.5), "B": (rule, 0.75)})
+                    elif r == nrows - 1:
+                        set_cell_borders(cell, {"B": (rule, 1.5)})
+                    else:
+                        set_cell_borders(cell, {})
+                else:
+                    set_cell_margins(cell, 0.1, 0.1, 0.05, 0.05)
+                    set_cell_border(cell, color=colors["table_border"], width_pt=0.75, edges=("B",))
                 tf = cell.text_frame
                 tf.word_wrap = True
                 p = tf.paragraphs[0]
-                p.alignment = PP_ALIGN.LEFT
+                p.alignment = PP_ALIGN.RIGHT if c in numeric else PP_ALIGN.LEFT
                 inlines = row[c] if c < len(row) else []
                 self._fill_paragraph(
                     p,
@@ -882,6 +970,7 @@ class DeckBuilder:
                     color=colors["table_header_text"] if is_head else colors["text"],
                     bold=is_head,
                 )
+        return y + cap_h + row_h * nrows
 
     def _draw_quote(self, slide, block, x: float, y: float, w: float, h: float, size: float) -> None:
         colors = self.colors
@@ -905,9 +994,25 @@ class DeckBuilder:
             run.text = "— " + block["cite"]
             set_run_font(run, family=self.fonts["body"], ea_family=self.fonts["ea"], size_pt=self.sizes["small"] + 1, color=colors["muted"])
 
+    def _caption_source(self, block: Dict[str, Any]) -> str:
+        """Explicit caption first; markdown alt text doubles as one in paper mode."""
+        cap = (block.get("caption") or "").strip()
+        if not cap and self.caption_from_alt:
+            cap = (block.get("alt") or "").strip()
+        return cap
+
+    def _caption_height(self, text: str, w: float) -> float:
+        if not text:
+            return 0.0
+        size = self.sizes["small"]
+        em = self.measurer.width_em(text, self.fonts["body"], False) / max(1.0, self.measurer.capacity_em(w, size))
+        return 0.32 if em <= 1.0 else 0.6
+
     def _draw_image(self, slide, block, x: float, y: float, w: float, h: float) -> None:
+        raw = self._caption_source(block)
+        caption = self._numbered(raw, "figure") if raw else ""
+        cap_h = self._caption_height(caption, w)
         path = self.resolver.resolve(block.get("src", ""))
-        cap_h = 0.3 if block.get("caption") else 0.0
         if not path:
             add_rect(slide, x, y, w, h - cap_h, fill=self.colors["bg_alt"], line=self.colors["border"], radius=0.08, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
             return
@@ -916,11 +1021,13 @@ class DeckBuilder:
             # a hairline keeps screenshots from floating on white
             pic.line.color.rgb = _rgb(self.colors["border"])
             pic.line.width = Pt(1.25)
-        if block.get("caption"):
-            box, tf = add_textbox(slide, x, y + h - 0.28, w, 0.28, anchor="middle", wrap=False)
-            tf.paragraphs[0].alignment = PP_ALIGN.CENTER
-            run = tf.paragraphs[0].add_run()
-            run.text = block["caption"]
+        if caption:
+            box, tf = add_textbox(slide, x, y + h - cap_h, w, cap_h, anchor="top")
+            tf.word_wrap = True
+            p = tf.paragraphs[0]
+            p.alignment = PP_ALIGN.CENTER
+            run = p.add_run()
+            run.text = caption
             set_run_font(run, family=self.fonts["body"], ea_family=self.fonts["ea"], size_pt=self.sizes["small"], color=self.colors["muted"])
 
     def _draw_math(self, slide, block, x: float, y: float, w: float, h: float, size: float) -> None:
@@ -929,11 +1036,22 @@ class DeckBuilder:
             return
         cap_h = 0.32 if block.get("caption") else 0.0
         avail_h = max(0.5, h - cap_h)
-        img_h = min(avail_h, (w * 0.92) / max(img.aspect, 0.12))
+        eq = ""
+        if self.equation_numbers:
+            self._eq_no += 1
+            eq = f"({self._eq_no})"
+        img_h = min(avail_h, (w * (0.86 if eq else 0.92)) / max(img.aspect, 0.12))
         img_w = img_h * img.aspect
         px = x + (w - img_w) / 2
         py = y + (avail_h - img_h) / 2
         slide.shapes.add_picture(img.path, Inches(px), Inches(py), width=Inches(img_w), height=Inches(img_h))
+        if eq:
+            box, tf = add_textbox(slide, x + w - 0.9, py + img_h / 2 - 0.18, 0.9, 0.36, anchor="middle", wrap=False)
+            p = tf.paragraphs[0]
+            p.alignment = PP_ALIGN.RIGHT
+            run = p.add_run()
+            run.text = eq
+            set_run_font(run, family=self.fonts["body"], ea_family=self.fonts["ea"], size_pt=max(11.0, size * 0.9), color=self.colors["text"])
         if block.get("caption"):
             box, tf = add_textbox(slide, x, y + avail_h + 0.04, w, 0.28, anchor="middle", wrap=False)
             tf.paragraphs[0].alignment = PP_ALIGN.CENTER
@@ -1086,17 +1204,23 @@ class DeckBuilder:
         blocks = ast.get("blocks") or []
         tables = [b for b in blocks if b["type"] == "table"]
         rest = [b for b in blocks if b["type"] != "table"]
+        # leave room for the trailing paragraph so the table never runs into it
+        rest_h = 0.0
+        if rest:
+            rest_h = sum(self._block_height(b, CONTENT_W, self.sizes["body"] * 0.92) for b in rest) + 0.18
+        avail = max(1.2, h - rest_h)
         cursor = y
         if len(tables) == 1 and not rest:
+            cap = 0.46 if tables[0].get("caption") else 0.0
             rows = len(tables[0].get("rows") or []) + (1 if tables[0].get("header") else 0)
-            table_h = min(0.52, max(0.34, h / max(1, rows))) * rows
-            cursor = y + max(0.0, (h - table_h) / 2)
+            row_h = min(0.52, max(0.36, (avail - cap - 0.05) / max(1, rows)))
+            table_h = row_h * rows + cap
+            cursor = y + max(0.0, (avail - table_h) / 2)
         for b in tables:
-            self._draw_table(slide, b, MARGIN_X, cursor, CONTENT_W, h - (cursor - y), self.sizes["body"])
-            rows = len(b.get("rows") or []) + 1
-            cursor += min(0.52, max(0.34, h / max(1, rows))) * rows + 0.2
+            cursor = self._draw_table(slide, b, MARGIN_X, cursor, CONTENT_W, max(0.6, avail - (cursor - y)), self.sizes["body"]) + 0.24
         if rest:
-            self._render_flow(slide, rest, MARGIN_X, cursor, CONTENT_W, max(0.5, y + h - cursor), self.sizes["body"] * 0.92)
+            top = max(cursor, y + avail + 0.12)
+            self._render_flow(slide, rest, MARGIN_X, top, CONTENT_W, max(0.5, y + h - top), self.sizes["body"] * 0.92, valign="top")
 
     def _layout_image(self, slide, ast) -> None:
         bottom = self._title(slide, ast) if ast.get("title") else 0.8

@@ -300,6 +300,7 @@ class _BlockParser:
         title_level = 0
         heading_seen = 0
         blocks: List[Dict[str, Any]] = []
+        pending_caption = ""
         i, n = 0, len(tokens)
 
         while i < n:
@@ -330,7 +331,8 @@ class _BlockParser:
                     blocks.append({"type": "math", "tex": content[0]["tex"]})
                 elif all(seg["type"] == "image" for seg in content):
                     for seg in content:
-                        blocks.append({"type": "image", "src": seg["src"], "alt": seg.get("alt", "")})
+                        blocks.append({"type": "image", "src": seg["src"], "alt": seg.get("alt", ""), "caption": pending_caption})
+                        pending_caption = ""
                 else:
                     imgs = [seg for seg in content if seg["type"] == "image"]
                     if imgs:
@@ -338,7 +340,8 @@ class _BlockParser:
                         if rest and plain_text(rest).strip():
                             blocks.append({"type": "paragraph", "inlines": rest})
                         for seg in imgs:
-                            blocks.append({"type": "image", "src": seg["src"], "alt": seg.get("alt", "")})
+                            blocks.append({"type": "image", "src": seg["src"], "alt": seg.get("alt", ""), "caption": pending_caption})
+                        pending_caption = ""
                     else:
                         blocks.append({"type": "paragraph", "inlines": content})
                 continue
@@ -382,7 +385,8 @@ class _BlockParser:
                             cur.append(cell)
                     i += 1
                 i += 1
-                blocks.append({"type": "table", "header": (header[0] if header else []), "rows": rows})
+                blocks.append({"type": "table", "header": (header[0] if header else []), "rows": rows, "caption": pending_caption})
+                pending_caption = ""
                 continue
 
             if ty in ("bullet_list_open", "ordered_list_open"):
@@ -410,6 +414,10 @@ class _BlockParser:
                 raw = tok.content or ""
                 if _COL_RE.search(raw):
                     blocks.append({"type": "column-break"})
+                else:
+                    m = _DIRECTIVE_RE.search(raw)
+                    if m and m.group(1).lower() in ("caption", "fig", "table"):
+                        pending_caption = m.group(2).strip()
                 i += 1
                 continue
 
@@ -577,6 +585,9 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
                     kicker = value
                 elif key == "col":
                     clean_lines.append("<!-- col -->")
+                elif key in ("caption", "fig", "table"):
+                    # keep it for the block parser: it applies to the next table/image
+                    clean_lines.append(f"<!-- caption: {value} -->")
                 continue
             clean_lines.append(line)
 
@@ -742,7 +753,7 @@ def _json_slide_to_ast(bp: _BlockParser, obj: Dict[str, Any], index: int) -> Dic
     if isinstance(table, dict):
         header = [_as_inlines(bp, c) for c in (table.get("header") or table.get("columns") or [])]
         rows = [[_as_inlines(bp, c) for c in row] for row in (table.get("rows") or [])]
-        blocks.append({"type": "table", "header": header, "rows": rows})
+        blocks.append({"type": "table", "header": header, "rows": rows, "caption": str(table.get("caption") or "")})
     elif isinstance(table, list) and table:
         rows = [[_as_inlines(bp, c) for c in row] for row in table]
         header = rows[0] if obj.get("tableHeader", True) else []

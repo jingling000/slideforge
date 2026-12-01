@@ -36,7 +36,7 @@ def test_all_themes_build(tmp_path, sample_deck, name):
 def test_math_slide_contains_pictures(tmp_path):
     md = "# 公式\n\n$$\\frac{a}{b} = \\sqrt{c}$$\n"
     deck = parse_markdown(md)
-    prs, _ = build_deck(deck, get_theme("paper"))
+    prs, _ = build_deck(deck, get_theme("sepia"))
     slide = prs.slides[0]
     pictures = [s for s in slide.shapes if s.shape_type == 13]
     assert pictures, "公式应当被渲染成图片插入幻灯片"

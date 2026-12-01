@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable, Optional, Sequence, Tuple
+from typing import Dict, Iterable, Optional, Sequence, Tuple
 
 from lxml import etree
 from pptx.dml.color import RGBColor
@@ -322,7 +322,12 @@ def reset_table_style(table) -> None:
     table.vert_banding = False
 
 
-def set_cell_border(cell, *, color: str, width_pt: float = 1.0, edges: Sequence[str] = ("L", "R", "T", "B")) -> None:
+def set_cell_borders(cell, borders: Dict[str, Tuple[str, float]]) -> None:
+    """Draw per-edge cell rules, e.g. ``{"T": (color, 1.5), "B": (color, 0.75)}``.
+
+    Any edge missing from the mapping is explicitly set to "no line", which is
+    what booktabs-style tables need (no vertical rules at all).
+    """
     tcPr = cell._tc.get_or_add_tcPr()
     tags = {"L": "a:lnL", "R": "a:lnR", "T": "a:lnT", "B": "a:lnB"}
     order = ["L", "R", "T", "B"]
@@ -331,17 +336,22 @@ def set_cell_border(cell, *, color: str, width_pt: float = 1.0, edges: Sequence[
             tcPr.remove(el)
     for idx, edge in enumerate(order):
         ln = etree.Element(qn(tags[edge]))
-        ln.set("w", str(int(width_pt * 12700)))
+        spec = borders.get(edge)
+        ln.set("w", str(int((spec[1] if spec else 0.75) * 12700)))
         ln.set("cap", "flat")
         ln.set("cmpd", "sng")
         ln.set("algn", "ctr")
-        if edge in edges and color:
+        if spec and spec[0]:
             fill = etree.SubElement(ln, qn("a:solidFill"))
-            etree.SubElement(fill, qn("a:srgbClr")).set("val", clean_hex(color))
+            etree.SubElement(fill, qn("a:srgbClr")).set("val", clean_hex(spec[0]))
             etree.SubElement(ln, qn("a:prstDash")).set("val", "solid")
         else:
             etree.SubElement(ln, qn("a:noFill"))
         tcPr.insert(idx, ln)
+
+
+def set_cell_border(cell, *, color: str, width_pt: float = 1.0, edges: Sequence[str] = ("L", "R", "T", "B")) -> None:
+    set_cell_borders(cell, {edge: (color, width_pt) for edge in edges})
 
 
 def set_cell_margins(cell, left: float = 0.10, right: float = 0.10, top: float = 0.05, bottom: float = 0.05) -> None:

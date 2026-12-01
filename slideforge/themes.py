@@ -78,6 +78,13 @@ DEFAULT_THEME: Dict[str, Any] = {
     "kicker": True,
     "kicker_from_section": False,
     "image_border": False,
+    # academic typesetting: booktabs rules, numbered figures / tables / equations
+    "table_style": "banded",
+    "number_captions": False,
+    "equation_numbers": False,
+    "caption_from_alt": False,
+    "caption_labels": {"figure": "图", "table": "表"},
+    "preset": "",
     "preview": {"font": "'Segoe UI', system-ui, -apple-system, sans-serif"},
 }
 
@@ -134,6 +141,7 @@ BUILTIN_THEMES: Dict[str, Dict[str, Any]] = {
             "table_row_bg": "#FFFFFF",
             "table_alt_bg": "#FAFAFA",
             "table_border": "#DCDCDC",
+            "table_rule": "#2B2B2B",
             "quote_bar": "#2F6FED",
             "math": "#111111",
             "cover_grad": ["#FFFFFF", "#FFFFFF"],
@@ -156,6 +164,11 @@ BUILTIN_THEMES: Dict[str, Dict[str, Any]] = {
         kicker=True,
         kicker_from_section=True,
         image_border=True,
+        table_style="booktabs",
+        number_captions=True,
+        equation_numbers=True,
+        caption_from_alt=True,
+        preset="paper",
         line_spacing=1.46,
         radius=0.0,
         preview={"font": "'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif"},
@@ -191,11 +204,12 @@ BUILTIN_THEMES: Dict[str, Dict[str, Any]] = {
             "math": "#EAF2FF",
             "cover_grad": ["#0B1220", "#1B2A45"],
         },
+        preset="dark",
         preview={"font": "'Segoe UI', system-ui, sans-serif"},
     ),
-    "paper": _theme(
-        "paper",
-        "纸白 Paper",
+    "sepia": _theme(
+        "sepia",
+        "暖白 Sepia",
         "暖白纸感 + 朱砂强调色，中文长文与学术汇报都耐看。",
         colors={
             "bg": "#FFFFFF",
@@ -329,8 +343,53 @@ BUILTIN_THEMES: Dict[str, Dict[str, Any]] = {
     ),
 }
 
-THEME_ORDER: List[str] = ["thesis", "midnight", "paper", "academic", "ocean", "forest"]
+THEME_ORDER: List[str] = ["thesis", "midnight", "sepia", "academic", "ocean", "forest"]
 DEFAULT_THEME_NAME = "thesis"
+
+#: The two headline looks offered in the workbench and via ``--style``.
+STYLE_PRESETS: List[Dict[str, str]] = [
+    {
+        "id": "paper",
+        "theme": "thesis",
+        "label": "论文白",
+        "hint": "白底 · 三线表 · 图表编号",
+        "description": "纯白底、深墨标题、三线表与图注编号，适合科研报告、答辩与评审。",
+    },
+    {
+        "id": "dark",
+        "theme": "midnight",
+        "label": "夜幕深色",
+        "hint": "深色底 · 冷蓝强调",
+        "description": "深色底、冷蓝强调与渐变封面，适合技术分享、产品发布与线上直播。",
+    },
+]
+
+
+def style_summary() -> List[Dict[str, str]]:
+    out = []
+    for preset in STYLE_PRESETS:
+        theme = BUILTIN_THEMES[preset["theme"]]
+        colors = theme["colors"]
+        out.append(
+            {
+                **preset,
+                "bg": colors["bg"],
+                "accent": colors["accent"],
+                "text": colors["text"],
+                "title": colors["title"],
+                "dark": _is_dark(colors["bg"]),
+            }
+        )
+    return out
+
+
+def resolve_style(name: str) -> str:
+    """Map a style id (``paper`` / ``dark``) or a theme name to a theme name."""
+    key = (name or "").strip().lower()
+    for preset in STYLE_PRESETS:
+        if key in (preset["id"], preset["theme"]):
+            return preset["theme"]
+    return name
 
 
 def theme_summary() -> List[Dict[str, str]]:
@@ -342,6 +401,7 @@ def theme_summary() -> List[Dict[str, str]]:
             "bg": BUILTIN_THEMES[name]["colors"]["bg"],
             "accent": BUILTIN_THEMES[name]["colors"]["accent"],
             "text": BUILTIN_THEMES[name]["colors"]["text"],
+            "preset": BUILTIN_THEMES[name].get("preset", ""),
         }
         for name in THEME_ORDER
     ]
@@ -373,6 +433,12 @@ def derive(theme: Dict[str, Any]) -> Dict[str, Any]:
     t.setdefault("kicker", True)
     t.setdefault("kicker_from_section", False)
     t.setdefault("image_border", False)
+    t.setdefault("table_style", "banded")
+    t.setdefault("number_captions", False)
+    t.setdefault("equation_numbers", False)
+    t.setdefault("caption_from_alt", False)
+    t.setdefault("caption_labels", {"figure": "图", "table": "表"})
+    t.setdefault("preset", "")
     t.setdefault("sizes", copy.deepcopy(DEFAULT_SIZES))
     t["sizes"].setdefault("kicker", DEFAULT_SIZES["kicker"])
     t.setdefault("preview", {"font": "'Segoe UI', system-ui, sans-serif"})
