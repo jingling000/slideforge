@@ -35,4 +35,6 @@ jobs:
         run: |
           slideforge build examples/demo.md -o /tmp/demo.pptx
           slideforge build examples/demo.json -o /tmp/demo-json.pptx
+          slideforge build examples/gnn-talk.tex -o /tmp/gnn-talk.pptx
           slideforge parse examples/demo.md -o /tmp/ast.json
+          slideforge parse examples/gnn-talk.tex -o /tmp/ast-tex.json
