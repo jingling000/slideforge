@@ -56,6 +56,7 @@ DEFAULT_SIZES: Dict[str, float] = {
     "title": 30,
     "body": 19,
     "small": 11.5,
+    "kicker": 10.5,
     "code": 12.5,
     "quote": 26,
 }
@@ -69,6 +70,14 @@ DEFAULT_THEME: Dict[str, Any] = {
     "sizes": DEFAULT_SIZES,
     "line_spacing": 1.28,
     "radius": 0.06,
+    # layout knobs: a theme can turn the decoration off and push the title down
+    "title_top": 0.62,
+    "body_gap": 0.32,
+    "title_rule": True,
+    "decor": True,
+    "kicker": True,
+    "kicker_from_section": False,
+    "image_border": False,
     "preview": {"font": "'Segoe UI', system-ui, -apple-system, sans-serif"},
 }
 
@@ -98,6 +107,59 @@ def _theme(
 
 
 BUILTIN_THEMES: Dict[str, Dict[str, Any]] = {
+    "thesis": _theme(
+        "thesis",
+        "论文白 Thesis",
+        "纯白底 + 深墨标题 + 一点蓝，留白充裕，适合科研报告、答辩与项目评审。",
+        colors={
+            "bg": "#FFFFFF",
+            "bg_alt": "#F5F6F8",
+            "title": "#111111",
+            "text": "#545454",
+            "muted": "#9AA0A6",
+            "accent": "#2F6FED",
+            "accent2": "#6D9BF5",
+            "on_accent": "#FFFFFF",
+            "border": "#E6E6E6",
+            "code_bg": "#F7F8FA",
+            "code_text": "#24292F",
+            "code_keyword": "#CF222E",
+            "code_string": "#0A3069",
+            "code_number": "#0550AE",
+            "code_comment": "#8B949E",
+            "code_func": "#8250DF",
+            "code_op": "#57606A",
+            "table_header_bg": "#FFFFFF",
+            "table_header_text": "#111111",
+            "table_row_bg": "#FFFFFF",
+            "table_alt_bg": "#FAFAFA",
+            "table_border": "#DCDCDC",
+            "quote_bar": "#2F6FED",
+            "math": "#111111",
+            "cover_grad": ["#FFFFFF", "#FFFFFF"],
+        },
+        sizes={
+            "cover_title": 44,
+            "cover_subtitle": 19,
+            "section_title": 34,
+            "title": 31,
+            "body": 18.5,
+            "small": 10.5,
+            "kicker": 11,
+            "code": 11.5,
+            "quote": 25,
+        },
+        title_top=1.52,
+        body_gap=0.5,
+        title_rule=False,
+        decor=False,
+        kicker=True,
+        kicker_from_section=True,
+        image_border=True,
+        line_spacing=1.46,
+        radius=0.0,
+        preview={"font": "'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif"},
+    ),
     "midnight": _theme(
         "midnight",
         "夜幕 Midnight",
@@ -267,7 +329,8 @@ BUILTIN_THEMES: Dict[str, Dict[str, Any]] = {
     ),
 }
 
-THEME_ORDER: List[str] = ["midnight", "paper", "academic", "ocean", "forest"]
+THEME_ORDER: List[str] = ["thesis", "midnight", "paper", "academic", "ocean", "forest"]
+DEFAULT_THEME_NAME = "thesis"
 
 
 def theme_summary() -> List[Dict[str, str]]:
@@ -303,6 +366,15 @@ def derive(theme: Dict[str, Any]) -> Dict[str, Any]:
         colors["cover_grad"] = [colors["cover_grad"][0], colors["cover_grad"][0]]
     t.setdefault("line_spacing", 1.28)
     t.setdefault("radius", 0.06)
+    t.setdefault("title_top", 0.62)
+    t.setdefault("body_gap", 0.32)
+    t.setdefault("title_rule", True)
+    t.setdefault("decor", True)
+    t.setdefault("kicker", True)
+    t.setdefault("kicker_from_section", False)
+    t.setdefault("image_border", False)
+    t.setdefault("sizes", copy.deepcopy(DEFAULT_SIZES))
+    t["sizes"].setdefault("kicker", DEFAULT_SIZES["kicker"])
     t.setdefault("preview", {"font": "'Segoe UI', system-ui, sans-serif"})
     t["dark"] = _is_dark(colors.get("bg", "#FFFFFF"))
     return t
@@ -315,16 +387,16 @@ def _is_dark(hex_color: str) -> bool:
     return (0.299 * r + 0.587 * g + 0.114 * b) < 128
 
 
-def get_theme(name: str = "midnight") -> Dict[str, Any]:
+def get_theme(name: str = DEFAULT_THEME_NAME) -> Dict[str, Any]:
     if name in BUILTIN_THEMES:
         return derive(BUILTIN_THEMES[name])
     key = (name or "").strip().lower()
     if key in BUILTIN_THEMES:
         return derive(BUILTIN_THEMES[key])
-    return derive(BUILTIN_THEMES["midnight"])
+    return derive(BUILTIN_THEMES[DEFAULT_THEME_NAME])
 
 
-def load_theme(name_or_path: str = "midnight", base: str = "midnight") -> Dict[str, Any]:
+def load_theme(name_or_path: str = DEFAULT_THEME_NAME, base: str = DEFAULT_THEME_NAME) -> Dict[str, Any]:
     """Accept a built-in name *or* a path to a JSON theme file."""
     if name_or_path and os.path.exists(name_or_path):
         raw = json.loads(Path(name_or_path).read_text(encoding="utf-8"))

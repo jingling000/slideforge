@@ -8,6 +8,8 @@
 
 写 Markdown，导出 PowerPoint。公式、代码、表格、图片、分栏都由同一份内容生成，**生成的 pptx 里每一段文字都是可编辑的文本框**，不是一张张截图。
 
+默认主题是一张干净的白纸：白底、深墨标题、标题上方一行蓝色小标签，正文灰而不弱——科研报告、组会、答辩都能直接用；想换个风格还有五套配色。
+
 ![SlideForge 生成的幻灯片](docs/preview.png)
 
 ---
@@ -30,7 +32,7 @@ SlideForge 的思路是：
 - **代码**：自带轻量高亮（Python / JS / TS / Java / Go / Rust / C / C++ / SQL / Bash / JSON / YAML），不依赖 Pygments
 - **表格**：表头配色、斑马纹、按内容自动分配列宽
 - **版式**：封面、章节页、要点、代码、表格、图片、图文左右、引用、公式、两栏、结束页
-- **主题**：5 套内置主题 + 自定义主题 JSON（颜色、字体、字号全覆盖）
+- **主题**：6 套内置主题 + 自定义主题 JSON（颜色、字体、字号全覆盖）；默认 `thesis` 论文白，白底、深墨标题、一小块蓝色小标签，专为科研报告留足呼吸感
 - **自适应**：内容少时自动放大字号并垂直居中，内容多时逐级收缩，极端情况下压缩排版并给出警告
 - **两种用法**：命令行 `slideforge build`，或本地 Web 工作台（拖拽上传 → 实时预览 → 一键下载）
 
@@ -53,6 +55,7 @@ pip install -e ".[web]"      # 只要命令行可以去掉 [web]
 ```bash
 slideforge demo -o demo.md          # 生成一份示例
 slideforge build demo.md            # 得到 demo.pptx
+slideforge build examples/paper.md  # 科研报告示例（白底 + 章节标签 + 公式 + 图表）
 slideforge serve                    # 打开本地工作台 http://127.0.0.1:8000
 ```
 
@@ -61,7 +64,7 @@ slideforge serve                    # 打开本地工作台 http://127.0.0.1:800
 ```python
 from slideforge import render
 
-render(open("demo.md", encoding="utf-8").read(), "demo.pptx", filename="demo.md", theme="midnight")
+render(open("demo.md", encoding="utf-8").read(), "demo.pptx", filename="demo.md", theme="thesis")
 ```
 
 ## Markdown 怎么写
@@ -74,7 +77,7 @@ title: 检索增强生成（RAG）
 subtitle: 从检索到生成的工程实践
 author: 张三 · 算法团队
 date: 2026 年 12 月
-theme: midnight          # 换成 paper / academic / ocean / forest
+theme: thesis           # 换成 midnight / paper / academic / ocean / forest
 footer: RAG 技术分享      # 页脚文字，不填则用 author
 cover: true              # 是否自动生成封面页（默认 true）
 ---
@@ -108,6 +111,28 @@ cover: true              # 是否自动生成封面页（默认 true）
 完整清单：`cover` `section` `bullets` `code` `table` `image` `image-right` `quote` `math` `columns` `end`。
 
 不写也可以，渲染器会根据内容猜：只有代码块 → `code`，只有表格 → `table`，只有一张图 → `image`，图片+文字 → `image-right`，其余按要点流式排版。
+
+### 章节页与小标签
+
+用 `---` 分页时，`#` 是页面标题，`##` 是章节页；章节页之后的所有页面都会记住它，标题上方那行小字就是章节名（`thesis` 主题开启，其他主题默认不显示）：
+
+```markdown
+## 方法
+
+---
+
+# 整体框架
+
+（这一页标题上方会自动出现蓝色小标签「方法」）
+```
+
+想换成本页专属的标签，写一行指令即可：
+
+```markdown
+<!-- kicker: 实验设置 3.2 -->
+```
+
+标签对纯英文会自动转大写并加字距（`METHOD`），中文保持原样。
 
 ### 分栏、备注、背景
 
@@ -152,7 +177,7 @@ $$
 
 ````markdown
 ```python
-def build_deck(source: str, theme: str = "midnight"):
+def build_deck(source: str, theme: str = "thesis"):
     deck = parse_markdown(source)
     return render(deck, theme=theme)
 ```
@@ -212,7 +237,30 @@ slideforge build demo.md -t academic
 slideforge build demo.md --accent "#FF0066" --bg "#0B1220"
 ```
 
-自定义主题：写一个 JSON，只覆盖想改的部分，其余从 `midnight`（或 `-t` 指定的基础主题）继承。
+六套内置主题，**默认是 `thesis`（论文白）**：
+
+| 主题 | 观感 | 适合 |
+| --- | --- | --- |
+| `thesis` 论文白 | 纯白底、深墨标题、一小块蓝色标签，留白充裕，没有装饰图形 | 科研报告、答辩、项目评审（默认） |
+| `midnight` 夜幕 | 深色底 + 冷蓝强调，封面有同心圆装饰 | 技术分享、产品发布 |
+| `paper` 纸白 | 暖白纸感 + 朱砂，衬线字体 | 中文长文、人文类汇报 |
+| `academic` 学术 | 靛蓝 + 衬线，接近论文模板 | 学位答辩 |
+| `ocean` 海湾 | 浅蓝底 + 青色 | 数据分析、教学 |
+| `forest` 森林 | 墨绿底 + 荧光绿 | 环保、生物、可持续 |
+
+`thesis` 去掉了标题下的色块和封面装饰，改用几个排版开关（其他主题保持原样）：
+
+| 键 | `thesis` | 其他主题 | 作用 |
+| --- | --- | --- | --- |
+| `title_top` | `1.52` | `0.62` | 标题起始位置（英寸），越大留白越多 |
+| `body_gap` | `0.5` | `0.32` | 标题与正文的间距 |
+| `title_rule` | `false` | `true` | 标题下是否加一条色条 |
+| `decor` | `false` | `true` | 封面/章节页是否要装饰图形与渐变 |
+| `kicker` | `true` | `true` | 标题上方是否显示小标签 |
+| `kicker_from_section` | `true` | `false` | 没写标签时是否沿用当前章节名 |
+| `image_border` | `true` | `false` | 图片是否加一圈细边（截图浮在白底上会散） |
+
+自定义主题：写一个 JSON，只覆盖想改的部分，其余从 `thesis`（或 `-t` 指定的基础主题）继承。
 
 ```json
 {
@@ -270,7 +318,7 @@ slideforge/
 │  ├─ server.py      FastAPI 工作台
 │  ├─ cli.py         命令行
 │  └─ web/           前端（原生 HTML/CSS/JS，KaTeX + highlight.js 走 CDN）
-├─ examples/         demo.md / demo.json / 配图
+├─ examples/         paper.md（科研报告，白底示例）/ demo.md / demo.json / 配图
 ├─ tools/            pptx_preview.py：把 pptx 近似渲染成 PNG，用于开发时肉眼验收
 └─ tests/            pytest
 ```
@@ -305,7 +353,7 @@ python tools/pptx_preview.py out.pptx -o previews       # 把产物渲染成 PNG
 
 ## English
 
-**SlideForge turns Markdown, JSON or YAML into a real, editable PowerPoint deck.** It parses your document into a slide AST, then renders it twice: once to a native `.pptx` with python-pptx, once to a live browser preview. LaTeX (inline & display, matrices, cases, aligned blocks, even Chinese labels), syntax-highlighted code, tables, images and two-column layouts are all supported. Five built-in themes, JSON themes for your own brand, and a local FastAPI workbench where you can drag a file in and click "generate".
+**SlideForge turns Markdown, JSON or YAML into a real, editable PowerPoint deck.** It parses your document into a slide AST, then renders it twice: once to a native `.pptx` with python-pptx, once to a live browser preview. LaTeX (inline & display, matrices, cases, aligned blocks, even Chinese labels), syntax-highlighted code, tables, images and two-column layouts are all supported. Six built-in themes — the default `thesis` is a quiet white layout built for research reports, with a small section label above each title — plus JSON themes for your own brand, and a local FastAPI workbench where you can drag a file in and click "generate".
 
 ```bash
 pip install -e ".[web]"

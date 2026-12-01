@@ -3,7 +3,7 @@
 Quick start::
 
     from slideforge import render
-    render(open("deck.md").read(), "deck.pptx", filename="deck.md", theme="midnight")
+    render(open("deck.md").read(), "deck.pptx", filename="deck.md", theme="thesis")
 """
 
 from __future__ import annotations
@@ -37,10 +37,10 @@ def render(
     """Parse ``text`` and write a ``.pptx`` to ``output``. Returns warnings."""
     from .builder import build_deck
     from .parser import parse_any
-    from .themes import load_theme
+    from .themes import DEFAULT_THEME_NAME, load_theme
 
     deck = parse_any(text, filename)
-    chosen = theme or deck["meta"].get("theme") or "midnight"
+    chosen = theme or deck["meta"].get("theme") or DEFAULT_THEME_NAME
     theme_obj = load_theme(chosen)
     prs, warnings = build_deck(deck, theme_obj, base_dir=base_dir, **kwargs)
     prs.save(str(output))

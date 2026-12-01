@@ -494,6 +494,16 @@ body {
   border-radius: 2px;
 }
 
+.s-kicker {
+  position: absolute;
+  font-weight: 700;
+  color: var(--sf-accent);
+  letter-spacing: 1.6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .s-body {
   position: absolute;
   display: flex;

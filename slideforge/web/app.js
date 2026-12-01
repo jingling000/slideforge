@@ -17,7 +17,7 @@
   const state = {
     content: "",
     filename: "deck.md",
-    theme: "midnight",
+    theme: "thesis",
     mode: "md",
     deck: null,
     themes: [],
@@ -104,20 +104,44 @@
   }
 
   const sz = (theme, key, fallback) => ((theme.sizes && theme.sizes[key]) || fallback) * (4 / 3);
+  const bgap = (theme) => (theme.body_gap != null ? theme.body_gap : 0.32) * IN;
 
   /* ------------------------------------------------------ slide builders */
+  function kickerText(slide, theme) {
+    if (theme.kicker === false) return "";
+    let text = (slide.kicker || "").trim();
+    if (!text && theme.kicker_from_section) text = (slide.section || "").trim();
+    if (!text) return "";
+    return /^[\x00-\x7f]*$/.test(text) ? text.toUpperCase() : text;
+  }
+
   function titleBlock(slide, theme, opts = {}) {
     const inlines = slide.title || [];
     if (!inlines.length) return { html: "", bottom: TOP_Y - 12 };
     const size = opts.size || sz(theme, "title", 30);
-    const html = `<div class="s-title" style="left:${px(MX)};top:${px(TOP_Y)};width:${px(CW)};font-size:${px(size)}">${inlineHTML(inlines, size)}</div>`;
+    const titleTop = (theme.title_top != null ? theme.title_top : 0.62) * IN;
+    let html = "";
+    let top = titleTop;
+    const kick = kickerText(slide, theme);
+    if (kick) {
+      const kSize = sz(theme, "kicker", 10.5);
+      html += `<div class="s-kicker" style="left:${px(MX)};top:${px(top)};width:${px(CW)};font-size:${px(
+        kSize
+      )};height:${px(Math.max(32.6, kSize * 2.6))};line-height:${px(Math.max(32.6, kSize * 2.6))}">${esc(kick)}</div>`;
+      top += Math.max(0.34 * IN, kSize * 2.6);
+    }
+    html += `<div class="s-title" style="left:${px(MX)};top:${px(top)};width:${px(CW)};font-size:${px(size)}">${inlineHTML(
+      inlines,
+      size
+    )}</div>`;
+    const textBottom = top + size * 1.17;
     const barH = 5.5;
-    const barY = TOP_Y + size * 1.17 + 11;
-    const bar =
-      opts.underline === false
-        ? ""
-        : `<div class="s-accent-bar" style="left:${px(MX)};top:${px(barY)};width:${px(69)};height:${px(barH)}"></div>`;
-    return { html: html + bar, bottom: barY + barH };
+    const barY = textBottom + 11;
+    const ruleOn = opts.underline === false ? false : theme.title_rule !== false;
+    const bar = ruleOn
+      ? `<div class="s-accent-bar" style="left:${px(MX)};top:${px(barY)};width:${px(69)};height:${px(barH)}"></div>`
+      : "";
+    return { html: html + bar, bottom: ruleOn ? barY + barH : textBottom };
   }
 
   function footerBlock(slide, theme, index, total) {
@@ -163,15 +187,19 @@
     }<tbody>${rows}</tbody></table>`;
   }
 
-  function imageBlockHTML(block) {
+  function imageBlockHTML(block, theme) {
     const src = block.src || "";
     const cap = block.caption ? `<div class="s-caption">${esc(block.caption)}</div>` : "";
     if (!src) {
       return `<div class="s-img" style="flex:1;min-height:120px;background:var(--sf-bg-alt);border:1px dashed var(--sf-border)">
         <span style="color:var(--sf-muted);font-size:13px">图片缺失${block.placeholder ? "：" + esc(block.placeholder) : ""}</span></div>`;
     }
+    const framed = theme && theme.image_border;
+    const frame = framed
+      ? "border:1px solid var(--sf-border);border-radius:2px"
+      : "border-radius:8px";
     return `<div style="display:flex;flex-direction:column;align-items:center;max-height:100%">
-      <img src="${esc(src)}" alt="${esc(block.alt || "")}" style="max-width:100%;max-height:${px(320)};object-fit:contain;border-radius:8px"/>
+      <img src="${esc(src)}" alt="${esc(block.alt || "")}" style="max-width:100%;max-height:${px(320)};object-fit:contain;${frame}"/>
       ${cap}</div>`;
   }
 
@@ -252,16 +280,27 @@
     let inner = "";
 
     if (isCover) {
-      inner += `<div class="s-deco-ring" style="left:${px(876)};top:${px(-144)};width:${px(614)};height:${px(
-        614
-      )}"></div>`;
-      inner += `<div class="s-deco-dot" style="left:${px(1030)};top:${px(96)};width:${px(250)};height:${px(250)}"></div>`;
+      const decor = theme.decor !== false;
+      const kick = kickerText(slide, theme);
+      if (decor) {
+        inner += `<div class="s-deco-ring" style="left:${px(876)};top:${px(-144)};width:${px(614)};height:${px(
+          614
+        )}"></div>`;
+        inner += `<div class="s-deco-dot" style="left:${px(1030)};top:${px(96)};width:${px(250)};height:${px(250)}"></div>`;
+      }
       const titleSize = sz(theme, "cover_title", 48);
       const sub = slide.subtitle || [];
       inner += `<div style="position:absolute;left:${px(MX)};top:${px(150)};width:${px(CW * 0.86)};height:${px(
         720 - 150 - 150
       )};display:flex;flex-direction:column;justify-content:center">
-        <div class="s-accent-bar" style="position:relative;width:${px(59)};height:${px(6.5)};margin-bottom:${px(34)}"></div>
+        ${
+          kick
+            ? `<div class="s-kicker" style="position:static;font-size:${px(
+                sz(theme, "kicker", 10.5)
+              )};margin-bottom:${px(18)}">${esc(kick)}</div>`
+            : ""
+        }
+        ${decor ? `<div class="s-accent-bar" style="position:relative;width:${px(59)};height:${px(6.5)};margin-bottom:${px(34)}"></div>` : ""}
         <div class="s-title" style="position:static;font-size:${px(titleSize)};line-height:1.14">${inlineHTML(
         slide.title,
         titleSize
@@ -279,9 +318,9 @@
         .join("   ·   ");
       if (meta) {
         inner += `<div class="s-footer" style="left:${px(MX)};top:${px(H - 105)};font-size:13px">${esc(meta)}</div>`;
-        inner += `<div class="s-accent-bar" style="left:${px(MX)};top:${px(H - 118)};width:${px(105)};height:${px(
-          3.4
-        )};opacity:.6"></div>`;
+        inner += decor
+          ? `<div class="s-accent-bar" style="left:${px(MX)};top:${px(H - 118)};width:${px(105)};height:${px(3.4)};opacity:.6"></div>`
+          : `<div style="position:absolute;left:${px(MX)};top:${px(H - 118)};width:${px(CW)};height:1px;background:var(--sf-border)"></div>`;
       }
     } else if (isEnd) {
       inner += `<div style="position:absolute;left:0;top:0;width:${px(W)};height:${px(
@@ -291,26 +330,44 @@
         slide.title,
         sz(theme, "cover_title", 48)
       )}</div>
-        <div class="s-accent-bar" style="position:relative;width:${px(86)};height:${px(6)}"></div>
+        ${theme.decor !== false ? `<div class="s-accent-bar" style="position:relative;width:${px(86)};height:${px(6)}"></div>` : ""}
         <div style="font-size:${px(sz(theme, "body", 19))};color:var(--sf-text);text-align:center;max-width:${px(
         CW * 0.7
       )}">${flowBlock(slide, theme)}</div>
       </div>`;
     } else if (isSection) {
-      inner += `<div class="s-section-num" style="right:${px(MX - 20)};top:${px(30)};font-size:${px(224)}">${String(
-        index
-      ).padStart(2, "0")}</div>`;
-      const top = H / 2 - 1.3 * IN;
-      inner += `<div class="s-accent-bar" style="left:${px(MX)};top:${px(top + 9)};width:${px(13)};height:${px(
-        144
-      )};border-radius:3px"></div>`;
-      inner += `<div class="s-title" style="left:${px(MX + 53)};top:${px(top)};width:${px(CW - 220)};font-size:${px(
-        sz(theme, "section_title", 36)
-      )};line-height:1.12">${inlineHTML(slide.title, sz(theme, "section_title", 36))}</div>`;
-      if (slide.subtitle && slide.subtitle.length) {
-        inner += `<div style="position:absolute;left:${px(MX + 55)};top:${px(top + 92)};width:${px(
-          CW - 240
-        )};font-size:${px(sz(theme, "body", 19))};color:var(--sf-text)">${inlineHTML(slide.subtitle)}</div>`;
+      if (theme.decor === false) {
+        const top = H / 2 - 1.15 * IN;
+        inner += `<div class="s-kicker" style="left:${px(MX)};top:${px(top - 50)};font-size:${px(
+          sz(theme, "kicker", 10.5)
+        )}">${String(index).padStart(2, "0")}</div>`;
+        inner += `<div class="s-title" style="left:${px(MX)};top:${px(top)};width:${px(CW * 0.82)};font-size:${px(
+          sz(theme, "section_title", 36)
+        )};line-height:1.12">${inlineHTML(slide.title, sz(theme, "section_title", 36))}</div>`;
+        inner += `<div class="s-accent-bar" style="left:${px(MX)};top:${px(top + 88)};width:${px(154)};height:${px(
+          2.7
+        )};border-radius:0"></div>`;
+        if (slide.subtitle && slide.subtitle.length) {
+          inner += `<div style="position:absolute;left:${px(MX)};top:${px(top + 108)};width:${px(
+            CW * 0.7
+          )};font-size:${px(sz(theme, "body", 19))};color:var(--sf-text)">${inlineHTML(slide.subtitle)}</div>`;
+        }
+      } else {
+        inner += `<div class="s-section-num" style="right:${px(MX - 20)};top:${px(30)};font-size:${px(224)}">${String(
+          index
+        ).padStart(2, "0")}</div>`;
+        const top = H / 2 - 1.3 * IN;
+        inner += `<div class="s-accent-bar" style="left:${px(MX)};top:${px(top + 9)};width:${px(13)};height:${px(
+          144
+        )};border-radius:3px"></div>`;
+        inner += `<div class="s-title" style="left:${px(MX + 53)};top:${px(top)};width:${px(CW - 220)};font-size:${px(
+          sz(theme, "section_title", 36)
+        )};line-height:1.12">${inlineHTML(slide.title, sz(theme, "section_title", 36))}</div>`;
+        if (slide.subtitle && slide.subtitle.length) {
+          inner += `<div style="position:absolute;left:${px(MX + 55)};top:${px(top + 92)};width:${px(
+            CW - 240
+          )};font-size:${px(sz(theme, "body", 19))};color:var(--sf-text)">${inlineHTML(slide.subtitle)}</div>`;
+        }
       }
     } else if (slide.layout === "columns") {
       const t = titleBlock(slide, theme);
@@ -326,7 +383,7 @@
         }
         target.push(b);
       }
-      const y = Math.max(BODY_Y, t.bottom + 30);
+      const y = Math.max(BODY_Y, t.bottom + bgap(theme));
       const h = H - y - 0.85 * IN;
       inner += `<div style="position:absolute;left:${px(MX)};top:${px(y)};width:${px(CW)};height:${px(
         h
@@ -338,7 +395,7 @@
     } else if (slide.layout === "image-right") {
       const t = titleBlock(slide, theme);
       inner += t.html;
-      const y = Math.max(BODY_Y, t.bottom + 28);
+      const y = Math.max(BODY_Y, t.bottom + bgap(theme));
       const h = H - y - 0.85 * IN;
       const imgs = (slide.blocks || []).filter((b) => b.type === "image");
       const rest = (slide.blocks || []).filter((b) => b.type !== "image");
@@ -346,23 +403,23 @@
         h
       )};display:grid;grid-template-columns:46% 54%;gap:${px(36)}">
         <div class="s-body" style="position:static;gap:${px(14)}">${flowBlock({ blocks: rest }, theme)}</div>
-        <div class="s-body" style="position:static">${imgs.map(imageBlockHTML).join("")}</div>
+        <div class="s-body" style="position:static">${imgs.map((b) => imageBlockHTML(b, theme)).join("")}</div>
       </div>`;
     } else if (slide.layout === "image") {
       const t = titleBlock(slide, theme);
       inner += t.html;
-      const y = Math.max(BODY_Y, t.bottom + 26);
+      const y = Math.max(BODY_Y, t.bottom + bgap(theme));
       const h = H - y - 0.8 * IN;
       const imgs = (slide.blocks || []).filter((b) => b.type === "image");
       inner += `<div style="position:absolute;left:${px(MX)};top:${px(y)};width:${px(CW)};height:${px(
         h
       )};display:flex;flex-direction:column;align-items:center;justify-content:center">${imgs
-        .map(imageBlockHTML)
+        .map((b) => imageBlockHTML(b, theme))
         .join("")}</div>`;
     } else {
       const t = titleBlock(slide, theme);
       inner += t.html;
-      const y = Math.max(BODY_Y, t.bottom + 28);
+      const y = Math.max(BODY_Y, t.bottom + bgap(theme));
       const h = H - y - 0.85 * IN;
       const blocks = slide.blocks || [];
       const scale = blocks.length > 4 ? 0.92 : 1;

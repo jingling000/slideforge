@@ -192,7 +192,7 @@ class Renderer:
         bottom = self.px(shape.top + shape.height) - self.px(tf.margin_bottom or 0)
         max_w = max(10, right - left)
 
-        lines: List[Tuple[List[Tuple[str, ImageFont.ImageFont, tuple]], float]] = []
+        lines: List = []
         auto_no = 0
         for p in tf.paragraphs:
             p_size = None
@@ -209,7 +209,9 @@ class Renderer:
                 auto_no += 1
                 bullet = f"{auto_no}."
             start_idx = len(lines)
-            avail = max_w - (self.indent_px(p) if bullet else 0)
+            hang = self.indent_px(p) if bullet else 0.0
+            avail = max_w - hang
+            wrapped = False
             for r in p.runs:
                 txt = r.text
                 if not txt:
@@ -227,12 +229,13 @@ class Renderer:
                 f = self.font(fam, max(6, int(round(sz * EMU_PER_PT * self.scale))), bold, italic, has_cjk(txt))
                 for piece in self.wrap(txt, f, avail - cur_w):
                     if piece is None:
-                        lines.append((cur, line_h))
+                        lines.append((cur, line_h, 0.0 if not wrapped else hang))
+                        wrapped = True
                         cur, cur_w = [], 0.0
                         continue
                     cur.append((piece, f, color))
                     cur_w += f.getlength(piece) if hasattr(f, "getlength") else len(piece) * sz
-            lines.append((cur, line_h))
+            lines.append((cur, line_h, 0.0 if not wrapped else hang))
             if bullet and len(lines) > start_idx:
                 bf = self.font("Segoe UI", max(6, int(round(size_pt * EMU_PER_PT * self.scale))), True, False, False)
                 lines[start_idx][0].insert(0, (bullet + " ", bf, (120, 120, 120, 255)))
@@ -244,12 +247,12 @@ class Renderer:
             y = top + max(0, (bottom - top - total_h) / 2)
         elif anchor == MSO_ANCHOR.BOTTOM:
             y = top + max(0, bottom - top - total_h)
-        for line, line_h in lines:
+        for line, line_h, hang in lines:
             width = sum(f.getlength(t) if hasattr(f, "getlength") else len(t) * 10 for t, f, _ in line)
             align = None
             if tf.paragraphs:
                 align = tf.paragraphs[0].alignment
-            x = left
+            x = left + hang
             if align == PP_ALIGN.CENTER:
                 x = left + (max_w - width) / 2
             elif align == PP_ALIGN.RIGHT:

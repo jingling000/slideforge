@@ -297,6 +297,7 @@ class _BlockParser:
         tokens = self.md.parse(chunk)
         title: Optional[List[Dict[str, Any]]] = None
         subtitle: Optional[List[Dict[str, Any]]] = None
+        title_level = 0
         heading_seen = 0
         blocks: List[Dict[str, Any]] = []
         i, n = 0, len(tokens)
@@ -312,6 +313,7 @@ class _BlockParser:
                 if content:
                     if title is None:
                         title = content
+                        title_level = level
                     elif subtitle is None and not blocks:
                         subtitle = content
                     else:
@@ -413,7 +415,7 @@ class _BlockParser:
 
             i += 1
 
-        return {"title": title, "subtitle": subtitle, "blocks": blocks}
+        return {"title": title, "subtitle": subtitle, "blocks": blocks, "title_level": title_level}
 
     def _parse_list(self, tokens, i: int):
         items: List[Dict[str, Any]] = []
@@ -494,6 +496,9 @@ def _infer_layout(slide: Dict[str, Any]) -> str:
         return slide["layout"]
     blocks = slide.get("blocks", [])
     kinds = [b["type"] for b in blocks]
+    # a "##" chunk is a divider, unless it carries real content (table/code/figure/...)
+    if slide.get("h2_section") and set(kinds) <= {"paragraph", "bullets", "subhead"}:
+        return "section"
     if "column-break" in kinds:
         return "columns"
     if not kinds:
@@ -538,8 +543,10 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
     body, store = extract_math(body)
 
     chunks = split_slides(body)
+    by_headings = False
     if len(chunks) <= 1 and len(re.findall(r"^##\s+\S", body, re.M)) >= 2 and not opts.get("no_heading_split"):
         chunks = split_by_headings(body)
+        by_headings = True
 
     md = _make_md()
     bp = _BlockParser(md, store)
@@ -550,6 +557,7 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
         layout = None
         notes = ""
         bg = None
+        kicker = ""
         clean_lines: List[str] = []
         for line in chunk.split("\n"):
             m = _DIRECTIVE_RE.search(line)
@@ -565,6 +573,8 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
                     notes = value
                 elif key == "bg":
                     bg = value
+                elif key in ("kicker", "eyebrow", "label"):
+                    kicker = value
                 elif key == "col":
                     clean_lines.append("<!-- col -->")
                 continue
@@ -579,6 +589,9 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
             "blocks": parsed["blocks"],
             "notes": notes,
             "bg": bg,
+            "kicker": kicker,
+            # when slides are split by "---", a "##" heading marks a section divider
+            "h2_section": bool(not by_headings and parsed.get("title_level") == 2),
         }
         slides.append(slide)
 
@@ -622,6 +635,13 @@ def _finalize(
         if slide["layout"] == "cover":
             slide.setdefault("author", meta.get("author"))
             slide.setdefault("date", meta.get("date"))
+
+    # remember which section each slide belongs to (used for the small eyebrow label)
+    current = ""
+    for slide in slides:
+        if slide["layout"] == "section" and slide.get("title_text"):
+            current = slide["title_text"]
+        slide["section"] = current if slide["layout"] not in ("cover", "section") else ""
 
     deck = {
         "meta": {
@@ -670,6 +690,7 @@ def _json_slide_to_ast(bp: _BlockParser, obj: Dict[str, Any], index: int) -> Dic
         "subtitle": _as_inlines(bp, obj.get("subtitle")),
         "notes": str(obj.get("notes") or obj.get("speakerNotes") or ""),
         "bg": obj.get("bg"),
+        "kicker": str(obj.get("kicker") or obj.get("eyebrow") or ""),
         "blocks": [],
     }
     if obj.get("author"):
@@ -832,9 +853,20 @@ title: 从 Markdown 到幻灯片
 subtitle: SlideForge 使用示例
 author: Your Name
 date: 2026
-theme: midnight
+theme: thesis
 footer: SlideForge · Markdown to PPTX
 ---
+
+## 基础
+
+---
+
+# 为什么用 Markdown 写 PPT
+
+- **一次编写，多种输出**：预览、PPTX 都由同一份 AST 生成
+- 版本管理友好：`git diff` 能看懂你的排版改动
+- 公式、代码、表格都使用熟悉的语法
+- 标题上方的小蓝字来自当前章节，也可以写 `<!-- kicker: 自定义标签 -->`
 
 # 为什么用 Markdown 写 PPT
 
@@ -864,7 +896,7 @@ $$
 # 代码块
 
 ```python
-def build_deck(source: str, theme: str = "midnight"):
+def build_deck(source: str, theme: str = "thesis"):
     \"\"\"解析 Markdown 并生成 pptx。\"\"\"
     deck = parse_markdown(source)
     return render(deck, theme=theme)

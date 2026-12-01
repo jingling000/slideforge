@@ -73,6 +73,12 @@ def set_run_font(
             el.set("typeface", ea_family or family)
 
 
+def set_letter_spacing(run, spacing_pt: float = 1.2) -> None:
+    """Tracking (character spacing), which python-pptx does not expose."""
+    rPr = run._r.get_or_add_rPr()
+    rPr.set("spc", str(int(round(spacing_pt * 100))))
+
+
 def set_norm_autofit(text_frame, scale: Optional[float] = None) -> None:
     """Use PowerPoint's "shrink text on overflow" with our own fontScale hint."""
     bodyPr = text_frame._txBody.find(qn("a:bodyPr"))

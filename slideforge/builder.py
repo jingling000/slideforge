@@ -29,6 +29,7 @@ from .pptx_kit import (
     set_cell_border,
     set_cell_margins,
     set_fill_alpha,
+    set_letter_spacing,
     set_norm_autofit,
     set_run_font,
 )
@@ -90,6 +91,14 @@ class DeckBuilder:
         self.colors = theme["colors"]
         self.fonts = theme["fonts"]
         self.sizes = theme["sizes"]
+        # layout knobs a theme may override (see themes.DEFAULT_THEME)
+        self.title_top = float(theme.get("title_top", TOP_Y) or TOP_Y)
+        self.title_rule = bool(theme.get("title_rule", True))
+        self.decor = bool(theme.get("decor", True))
+        self.kicker_on = bool(theme.get("kicker", True))
+        self.kicker_from_section = bool(theme.get("kicker_from_section", False))
+        self.image_border = bool(theme.get("image_border", False))
+        self.body_gap = float(theme.get("body_gap", 0.32) or 0.32)
         self.math = math_renderer or MathRenderer()
         self.resolver = resolver or AssetResolver(base_dir)
         self.measurer = default_measurer()
@@ -97,6 +106,9 @@ class DeckBuilder:
         self.footer_text = footer_text if footer_text is not None else (deck["meta"].get("footer") or "")
         self.warnings: List[str] = []
         self._notes_seen: List[str] = []
+        self._last_flow_bottom = 0.0
+        self._page_no = 0
+        self._page_title = ""
 
     # ------------------------------------------------------------------
     # entry point
@@ -108,6 +120,8 @@ class DeckBuilder:
         blank = prs.slide_layouts[6]
         total = len(self.deck["slides"])
         for i, ast in enumerate(self.deck["slides"], start=1):
+            self._page_no = i
+            self._page_title = (ast.get("title_text") or "").strip()
             slide = prs.slides.add_slide(blank)
             self._paint_background(slide, ast)
             layout = ast.get("layout") or "bullets"
@@ -149,7 +163,7 @@ class DeckBuilder:
                 fill.fore_color.rgb = hex_to_pptx_rgb(colors["bg"])
         except Exception:
             add_rect(slide, 0, 0, SLIDE_W, SLIDE_H, fill=colors["bg"])
-        if ast.get("layout") in ("cover", "end", "section"):
+        if ast.get("layout") in ("cover", "end", "section") and self.decor:
             grad = colors.get("cover_grad") or [colors["bg"], colors["bg_alt"]]
             panel = add_rect(slide, 0, 0, SLIDE_W, SLIDE_H, fill=grad[0])
             panel.shadow.inherit = False
@@ -187,11 +201,18 @@ class DeckBuilder:
     # ------------------------------------------------------------------
     # shared pieces
     # ------------------------------------------------------------------
-    def _title(self, slide, ast, *, size: Optional[float] = None, underline: bool = True) -> float:
+    def _title(self, slide, ast, *, size: Optional[float] = None, underline: Optional[bool] = None) -> float:
         inlines = ast.get("title") or []
         if not inlines:
             return 0.0
+        if underline is None:
+            underline = self.title_rule
         size = size or self.sizes["title"]
+        top = self.title_top
+        kicker = self._kicker_text(ast)
+        if kicker:
+            self._draw_kicker(slide, kicker, top)
+            top += max(0.34, self.sizes.get("kicker", 10.5) * 2.6 / 72.0)
         text = plain_text(inlines)
         lines = self.measurer.width_em(text, self.fonts["title"], True) / max(1.0, self.measurer.capacity_em(CONTENT_W, size))
         lines = max(1, math.ceil(lines - 0.02))
@@ -199,13 +220,42 @@ class DeckBuilder:
             size *= 0.92
             lines = max(1, math.ceil(self.measurer.width_em(text, self.fonts["title"], True) / max(1.0, self.measurer.capacity_em(CONTENT_W, size)) - 0.02))
         h = lines * size * 1.16 / 72.0
-        box, tf = add_textbox(slide, MARGIN_X, TOP_Y, CONTENT_W, h + 0.06, anchor="top")
+        box, tf = add_textbox(slide, MARGIN_X, top, CONTENT_W, h + 0.06, anchor="top")
         self._fill_paragraph(tf.paragraphs[0], inlines, size=size, color=self.colors["title"], bold=True, font=self.fonts["title"], line_spacing=1.04)
-        y = TOP_Y + h
+        y = top + h
         if underline:
             add_rect(slide, MARGIN_X, y + 0.12, 0.72, 0.055, fill=self.colors["accent"])
             return y + 0.12 + 0.055
         return y
+
+    def _kicker_text(self, ast) -> str:
+        """The small label above a title: explicit > current section."""
+        if not self.kicker_on:
+            return ""
+        text = (ast.get("kicker") or "").strip()
+        if not text and self.kicker_from_section:
+            text = (ast.get("section") or "").strip()
+        if not text:
+            return ""
+        # latin labels look better tracked out in caps; CJK keeps its own casing
+        return text.upper() if all(ord(c) < 128 for c in text) else text
+
+    def _draw_kicker(self, slide, text: str, y: float, *, color: Optional[str] = None) -> float:
+        size = self.sizes.get("kicker", 10.5)
+        box, tf = add_textbox(slide, MARGIN_X, y, CONTENT_W, size * 2.0 / 72.0, anchor="middle", wrap=False)
+        p = tf.paragraphs[0]
+        run = p.add_run()
+        run.text = text
+        set_run_font(
+            run,
+            family=self.fonts["body"],
+            ea_family=self.fonts["ea"],
+            size_pt=size,
+            bold=True,
+            color=color or self.colors["accent"],
+        )
+        set_letter_spacing(run, 1.6)
+        return y + size * 2.0 / 72.0
 
     def _fill_paragraph(
         self,
@@ -418,7 +468,11 @@ class DeckBuilder:
             elif st == "math":
                 img = self.math.render(seg.get("tex", ""), color=color, font_size=size * 1.4)
                 if img.width:
-                    h_in = size * 1.9 / 72.0
+                    # place the picture at the size it was rendered for: the PNG was
+                    # drawn at 1.4x, so scale it back by the same factor. Anything that
+                    # depends on the ink height makes one-letter variables look huge.
+                    h_in = (img.height / float(self.math.dpi or 220)) / 1.4
+                    h_in = max(h_in, size * 0.9 / 72.0)
                     atoms.append({"kind": "math", "path": img.path, "h": h_in, "w": h_in * img.aspect})
                 else:
                     atoms.append(
@@ -572,7 +626,10 @@ class DeckBuilder:
             for plan in plans:
                 plan["h"] = max(0.3, plan["h"] * k)
             if len(blocks) > 0:
-                self.warnings.append("某页内容偏多，已自动压缩排版，建议拆分或精简")
+                where = f"第 {self._page_no} 页"
+                if self._page_title:
+                    where += f"「{self._page_title}」"
+                self.warnings.append(f"{where} 内容偏多，已自动压缩排版，建议拆分或精简")
             return plans, base * 0.75
 
         plans, size, total, scale = chosen
@@ -597,6 +654,7 @@ class DeckBuilder:
         base_size: float,
         align: str = "left",
         grow: bool = True,
+        valign: str = "auto",
     ) -> float:
         blocks = [b for b in blocks if b["type"] != "column-break"]
         if not blocks:
@@ -605,12 +663,15 @@ class DeckBuilder:
         gap = GAP if len(plans) < 4 else GAP * 0.72
         total_h = sum(p["h"] for p in plans) + gap * max(0, len(plans) - 1)
         cy = y
-        if total_h < h * 0.66:
+        if valign == "top":
+            cy = y
+        elif total_h < h * 0.66:
             cy = y + (h - total_h) / 2
         for plan in plans:
             self._draw_block(slide, plan["block"], x, cy, w, plan["h"], size, align=align)
             cy += plan["h"] + gap
-        return cy - y
+        self._last_flow_bottom = cy - gap
+        return cy - y - gap
 
     def _draw_block(self, slide, block, x: float, y: float, w: float, h: float, size: float, align: str = "left") -> None:
         t = block["type"]
@@ -850,7 +911,11 @@ class DeckBuilder:
         if not path:
             add_rect(slide, x, y, w, h - cap_h, fill=self.colors["bg_alt"], line=self.colors["border"], radius=0.08, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
             return
-        add_picture_fit(slide, path, x, y, w, h - cap_h)
+        pic = add_picture_fit(slide, path, x, y, w, h - cap_h)
+        if self.image_border:
+            # a hairline keeps screenshots from floating on white
+            pic.line.color.rgb = _rgb(self.colors["border"])
+            pic.line.width = Pt(1.25)
         if block.get("caption"):
             box, tf = add_textbox(slide, x, y + h - 0.28, w, 0.28, anchor="middle", wrap=False)
             tf.paragraphs[0].alignment = PP_ALIGN.CENTER
@@ -881,14 +946,15 @@ class DeckBuilder:
     # ------------------------------------------------------------------
     def _layout_cover(self, slide, ast) -> None:
         colors = self.colors
-        # decorative rings
-        ring = add_rect(slide, SLIDE_W - 4.2, -1.5, 6.4, 6.4, fill=None, line=colors["accent"], line_width=1.2, shape=MSO_SHAPE.OVAL)
-        set_fill_alpha(ring, 0.0)
-        try:
-            ring.line.color.rgb = _rgb(mix(colors["accent"], colors["bg"], 0.55))
-        except Exception:
-            pass
-        add_rect(slide, SLIDE_W - 2.6, 1.0, 2.6, 2.6, fill=colors["accent"], shape=MSO_SHAPE.OVAL, alpha=0.12)
+        if self.decor:
+            # decorative rings
+            ring = add_rect(slide, SLIDE_W - 4.2, -1.5, 6.4, 6.4, fill=None, line=colors["accent"], line_width=1.2, shape=MSO_SHAPE.OVAL)
+            set_fill_alpha(ring, 0.0)
+            try:
+                ring.line.color.rgb = _rgb(mix(colors["accent"], colors["bg"], 0.55))
+            except Exception:
+                pass
+            add_rect(slide, SLIDE_W - 2.6, 1.0, 2.6, 2.6, fill=colors["accent"], shape=MSO_SHAPE.OVAL, alpha=0.12)
 
         inlines = ast.get("title") or []
         size = self.sizes["cover_title"]
@@ -900,13 +966,19 @@ class DeckBuilder:
             lines = max(1, math.ceil(self.measurer.width_em(text, self.fonts["title"], True) / max(1.0, self.measurer.capacity_em(CONTENT_W * 0.84, size)) - 0.02))
         title_h = lines * size * 1.16 / 72.0
 
-        total_h = title_h + (0.9 if ast.get("subtitle") else 0.0)
-        top = max(2.1, (SLIDE_H - total_h) / 2 - 0.45)
-        add_rect(slide, MARGIN_X, top - 0.42, 0.62, 0.07, fill=colors["accent"])
+        kicker = self._kicker_text(ast)
+        kick_h = max(0.34, self.sizes.get("kicker", 10.5) * 2.6 / 72.0) if kicker else 0.0
+        total_h = title_h + (0.9 if ast.get("subtitle") else 0.0) + kick_h
+        top = max(1.6, (SLIDE_H - total_h) / 2 - 0.35)
+        if kicker:
+            self._draw_kicker(slide, kicker, top, color=colors["accent"])
+            top += kick_h
+        if self.decor:
+            add_rect(slide, MARGIN_X, top - 0.42, 0.62, 0.07, fill=colors["accent"])
         box, tf = add_textbox(slide, MARGIN_X, top, CONTENT_W * 0.86, title_h + 0.1, anchor="top")
         self._fill_paragraph(tf.paragraphs[0], inlines, size=size, color=colors["title"], bold=True, font=self.fonts["title"], line_spacing=1.04)
         if ast.get("subtitle"):
-            sub_y = top + title_h + 0.22
+            sub_y = top + title_h + (0.22 if self.decor else 0.36)
             box, tf = add_textbox(slide, MARGIN_X + 0.02, sub_y, CONTENT_W * 0.8, 0.6, anchor="top")
             self._fill_paragraph(tf.paragraphs[0], ast["subtitle"], size=self.sizes["cover_subtitle"], color=colors["text"], font=self.fonts["body"], line_spacing=1.3)
 
@@ -917,7 +989,11 @@ class DeckBuilder:
             run = tf.paragraphs[0].add_run()
             run.text = meta
             set_run_font(run, family=self.fonts["body"], ea_family=self.fonts["ea"], size_pt=self.sizes["small"] + 2, color=colors["muted"])
-        add_rect(slide, MARGIN_X, SLIDE_H - 1.18, 1.1, 0.035, fill=colors["accent"], alpha=0.6)
+        if self.decor:
+            add_rect(slide, MARGIN_X, SLIDE_H - 1.18, 1.1, 0.035, fill=colors["accent"], alpha=0.6)
+        else:
+            # a hairline instead of a coloured dash: quieter, more "paper" like
+            add_line(slide, MARGIN_X, SLIDE_H - 1.18, MARGIN_X + CONTENT_W, SLIDE_H - 1.18, colors["border"], 0.9)
 
     def _layout_end(self, slide, ast) -> None:
         colors = self.colors
@@ -925,7 +1001,8 @@ class DeckBuilder:
         box, tf = add_textbox(slide, MARGIN_X, SLIDE_H / 2 - 1.1, CONTENT_W, 1.4, anchor="bottom")
         tf.paragraphs[0].alignment = PP_ALIGN.CENTER
         self._fill_paragraph(tf.paragraphs[0], inlines, size=self.sizes["cover_title"] * 0.86, color=colors["title"], bold=True, font=self.fonts["title"])
-        add_rect(slide, SLIDE_W / 2 - 0.45, SLIDE_H / 2 + 0.5, 0.9, 0.06, fill=colors["accent"])
+        if self.decor:
+            add_rect(slide, SLIDE_W / 2 - 0.45, SLIDE_H / 2 + 0.5, 0.9, 0.06, fill=colors["accent"])
         body = ast.get("blocks") or []
         if body:
             self._render_flow(slide, body, MARGIN_X + 2.4, SLIDE_H / 2 + 0.85, CONTENT_W - 4.8, 1.6, self.sizes["body"], align="center")
@@ -933,6 +1010,24 @@ class DeckBuilder:
     def _layout_section(self, slide, ast) -> None:
         colors = self.colors
         idx = ast.get("index", 1)
+        if not self.decor:
+            # quiet section page: small blue index, big title, hairline under
+            body_top = SLIDE_H / 2 - 1.15
+            box, tf = add_textbox(slide, MARGIN_X, body_top - 0.52, 2.0, 0.34, anchor="middle", wrap=False)
+            run = tf.paragraphs[0].add_run()
+            run.text = f"{idx:02d}"
+            set_run_font(run, family=self.fonts["body"], ea_family=self.fonts["ea"], size_pt=self.sizes.get("kicker", 10.5) + 1, bold=True, color=colors["accent"])
+            set_letter_spacing(run, 1.4)
+            inlines = ast.get("title") or []
+            box, tf = add_textbox(slide, MARGIN_X, body_top, CONTENT_W * 0.82, 1.1, anchor="top")
+            self._fill_paragraph(tf.paragraphs[0], inlines, size=self.sizes["section_title"], color=colors["title"], bold=True, font=self.fonts["title"], line_spacing=1.1)
+            add_line(slide, MARGIN_X, body_top + 0.92, MARGIN_X + 1.6, body_top + 0.92, colors["accent"], 2.0)
+            if ast.get("subtitle"):
+                box, tf = add_textbox(slide, MARGIN_X, body_top + 1.12, CONTENT_W * 0.7, 0.8, anchor="top")
+                self._fill_paragraph(tf.paragraphs[0], ast["subtitle"], size=self.sizes["body"], color=colors["text"], font=self.fonts["body"], line_spacing=1.35)
+            if ast.get("blocks"):
+                self._render_flow(slide, ast["blocks"], MARGIN_X, body_top + 1.26, CONTENT_W * 0.78, 1.6, self.sizes["body"])
+            return
         # oversized ghost number, tinted towards the background
         box, tf = add_textbox(slide, SLIDE_W - 4.9, 0.35, 4.4, 3.4, anchor="top", wrap=False)
         tf.paragraphs[0].alignment = PP_ALIGN.RIGHT
@@ -960,13 +1055,13 @@ class DeckBuilder:
 
     def _layout_bullets(self, slide, ast) -> None:
         bottom = self._title(slide, ast)
-        y = max(BODY_Y, bottom + 0.32)
+        y = max(BODY_Y, bottom + self.body_gap)
         h = SLIDE_H - y - 0.85
         self._render_flow(slide, ast.get("blocks") or [], MARGIN_X, y, CONTENT_W, h, self.sizes["body"])
 
     def _layout_code(self, slide, ast) -> None:
         bottom = self._title(slide, ast)
-        y = max(BODY_Y, bottom + 0.3)
+        y = max(BODY_Y, bottom + self.body_gap)
         h = SLIDE_H - y - 0.8
         blocks = ast.get("blocks") or []
         paras = [b for b in blocks if b["type"] in ("paragraph", "subhead")]
@@ -986,7 +1081,7 @@ class DeckBuilder:
 
     def _layout_table(self, slide, ast) -> None:
         bottom = self._title(slide, ast)
-        y = max(BODY_Y, bottom + 0.32)
+        y = max(BODY_Y, bottom + self.body_gap)
         h = SLIDE_H - y - 0.85
         blocks = ast.get("blocks") or []
         tables = [b for b in blocks if b["type"] == "table"]
@@ -1005,7 +1100,7 @@ class DeckBuilder:
 
     def _layout_image(self, slide, ast) -> None:
         bottom = self._title(slide, ast) if ast.get("title") else 0.8
-        y = max(BODY_Y, bottom + 0.28)
+        y = max(BODY_Y, bottom + self.body_gap)
         h = SLIDE_H - y - 0.8
         imgs = [b for b in ast.get("blocks") or [] if b["type"] == "image"]
         rest = [b for b in ast.get("blocks") or [] if b["type"] != "image"]
@@ -1017,7 +1112,7 @@ class DeckBuilder:
 
     def _layout_image_right(self, slide, ast) -> None:
         bottom = self._title(slide, ast)
-        y = max(BODY_Y, bottom + 0.3)
+        y = max(BODY_Y, bottom + self.body_gap)
         h = SLIDE_H - y - 0.85
         blocks = ast.get("blocks") or []
         imgs = [b for b in blocks if b["type"] == "image"]
@@ -1042,7 +1137,7 @@ class DeckBuilder:
 
     def _layout_math(self, slide, ast) -> None:
         bottom = self._title(slide, ast)
-        y = max(BODY_Y, bottom + 0.3)
+        y = max(BODY_Y, bottom + self.body_gap)
         h = SLIDE_H - y - 0.9
         maths = [b for b in ast.get("blocks") or [] if b["type"] == "math"]
         rest = [b for b in ast.get("blocks") or [] if b["type"] != "math"]
@@ -1053,7 +1148,7 @@ class DeckBuilder:
 
     def _layout_columns(self, slide, ast) -> None:
         bottom = self._title(slide, ast)
-        y = max(BODY_Y, bottom + 0.3)
+        y = max(BODY_Y, bottom + self.body_gap)
         h = SLIDE_H - y - 0.85
         blocks = ast.get("blocks") or []
         left: List[Dict[str, Any]] = []
@@ -1068,10 +1163,13 @@ class DeckBuilder:
             target.append(b)
         gap = 0.7
         cw = (CONTENT_W - gap) / 2
-        self._render_flow(slide, left, MARGIN_X, y, cw, h, self.sizes["body"], grow=False)
+        # both columns start at the same baseline, otherwise headings drift apart
+        self._render_flow(slide, left, MARGIN_X, y, cw, h, self.sizes["body"], grow=False, valign="top")
+        left_bottom = self._last_flow_bottom
         if right:
-            add_line(slide, MARGIN_X + cw + gap / 2, y + 0.1, MARGIN_X + cw + gap / 2, y + h - 0.3, self.colors["border"], 1.0)
-            self._render_flow(slide, right, MARGIN_X + cw + gap, y, cw, h, self.sizes["body"], grow=False)
+            self._render_flow(slide, right, MARGIN_X + cw + gap, y, cw, h, self.sizes["body"], grow=False, valign="top")
+            divider_x = MARGIN_X + cw + gap / 2
+            add_line(slide, divider_x, y + 0.06, divider_x, max(left_bottom, self._last_flow_bottom), self.colors["border"], 1.0)
 
 
 def italic_default(seg) -> bool:

@@ -13,7 +13,7 @@ from typing import List, Optional
 from . import __version__
 from .builder import build_deck
 from .parser import DECK_SAMPLE, ParseError, parse_any, parse_markdown
-from .themes import THEME_ORDER, get_theme, load_theme, theme_summary
+from .themes import DEFAULT_THEME_NAME, THEME_ORDER, get_theme, load_theme, theme_summary
 
 
 def _read(path: str) -> str:
@@ -32,7 +32,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         print(f"解析失败：{exc}", file=sys.stderr)
         return 2
 
-    theme_name = args.theme or deck["meta"].get("theme") or "midnight"
+    theme_name = args.theme or deck["meta"].get("theme") or DEFAULT_THEME_NAME
     try:
         theme = load_theme(theme_name)
     except Exception as exc:

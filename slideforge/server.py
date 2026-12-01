@@ -19,7 +19,7 @@ from . import __version__
 from .assets import embed_data_uris
 from .builder import build_deck
 from .parser import DECK_SAMPLE, ParseError, parse_any
-from .themes import THEME_ORDER, load_theme, theme_summary
+from .themes import DEFAULT_THEME_NAME, THEME_ORDER, load_theme, theme_summary
 
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 SOURCE_EXT = {".md", ".markdown", ".mdx", ".txt", ".json", ".yaml", ".yml"}
@@ -85,11 +85,11 @@ class PreviewRequest(BaseModel):
 
 
 def _theme_payload(theme_name: Optional[str], deck: Optional[dict] = None) -> dict:
-    name = theme_name or (deck or {}).get("meta", {}).get("theme") or "midnight"
+    name = theme_name or (deck or {}).get("meta", {}).get("theme") or DEFAULT_THEME_NAME
     try:
         theme = load_theme(name)
     except Exception:
-        theme = load_theme("midnight")
+        theme = load_theme(DEFAULT_THEME_NAME)
     return theme
 
 
@@ -111,7 +111,7 @@ def health() -> dict:
 
 @app.get("/api/themes")
 def get_themes() -> dict:
-    return {"themes": theme_summary(), "default": "midnight"}
+    return {"themes": theme_summary(), "default": DEFAULT_THEME_NAME}
 
 
 @app.get("/api/sample")
