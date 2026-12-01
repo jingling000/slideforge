@@ -7,6 +7,7 @@ rendered by the Python ``.pptx`` builder *and* by the browser preview.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -14,7 +15,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from markdown_it import MarkdownIt
 
-from .utils import plain_text
+from .metrics import default_measurer
+from .utils import plain_text, text_width_em
 
 LAYOUTS = (
     "cover",
@@ -174,8 +176,9 @@ def split_slides(body: str) -> List[str]:
     return [c for c in out if c]
 
 
-def split_by_headings(body: str) -> List[str]:
-    """Fallback splitter: start a new slide at every level-2 heading."""
+def split_by_headings(body: str, levels: Sequence[int] = (2, 3)) -> List[str]:
+    """Fallback splitter: start a new slide at every level-2 (and level-3) heading."""
+    pat = re.compile("^#{%d,%d}\\s+\\S" % (min(levels), max(levels)))
     chunks: List[List[str]] = []
     in_fence = False
     fence_char = ""
@@ -193,7 +196,7 @@ def split_by_headings(body: str) -> List[str]:
             if chunks:
                 chunks[-1].append(line)
             continue
-        if re.match(r"^##\s+\S", line) and chunks:
+        if pat.match(line) and chunks:
             chunks.append([line])
             continue
         if not chunks:
@@ -336,12 +339,28 @@ class _BlockParser:
                 else:
                     imgs = [seg for seg in content if seg["type"] == "image"]
                     if imgs:
-                        rest = [seg for seg in content if seg["type"] != "image"]
-                        if rest and plain_text(rest).strip():
-                            blocks.append({"type": "paragraph", "inlines": rest})
-                        for seg in imgs:
-                            blocks.append({"type": "image", "src": seg["src"], "alt": seg.get("alt", ""), "caption": pending_caption})
-                        pending_caption = ""
+                        # keep the reading order: text before a figure stays before it
+                        run: List[Dict[str, Any]] = []
+                        for seg in content:
+                            if seg["type"] == "image":
+                                run = _trim_run(run)
+                                if run and plain_text(run).strip():
+                                    blocks.append({"type": "paragraph", "inlines": list(run)})
+                                run = []
+                                blocks.append(
+                                    {
+                                        "type": "image",
+                                        "src": seg["src"],
+                                        "alt": seg.get("alt", ""),
+                                        "caption": pending_caption,
+                                    }
+                                )
+                                pending_caption = ""
+                            else:
+                                run.append(seg)
+                        run = _trim_run(run)
+                        if run and plain_text(run).strip():
+                            blocks.append({"type": "paragraph", "inlines": run})
                     else:
                         blocks.append({"type": "paragraph", "inlines": content})
                 continue
@@ -481,6 +500,19 @@ class _BlockParser:
         return items, i
 
 
+def _trim_run(runs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Drop the whitespace a soft line break leaves around an inline figure."""
+    while runs and runs[0].get("type") == "text" and not runs[0].get("text", "").strip():
+        runs.pop(0)
+    while runs and runs[-1].get("type") == "text" and not runs[-1].get("text", "").strip():
+        runs.pop()
+    if runs and runs[0].get("type") == "text":
+        runs[0] = {**runs[0], "text": runs[0]["text"].lstrip()}
+    if runs and runs[-1].get("type") == "text":
+        runs[-1] = {**runs[-1], "text": runs[-1]["text"].rstrip()}
+    return runs
+
+
 def _merge_runs(runs: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for run in runs:
@@ -499,6 +531,15 @@ def _merge_runs(runs: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # layout inference
 # ---------------------------------------------------------------------------
+
+
+_INLINE_MD_RE = re.compile(r"!?\[([^\]]*)\]\([^)]*\)|`([^`]*)`|\*\*([^*]+)\*\*")
+
+
+def _plain_label(text: str) -> str:
+    """Raw heading text -> plain text, for kickers and continuation titles."""
+    out = _INLINE_MD_RE.sub(lambda m: m.group(1) or m.group(2) or m.group(3) or "", text)
+    return re.sub(r"\s+", " ", out).strip()
 
 
 def _infer_layout(slide: Dict[str, Any]) -> str:
@@ -523,13 +564,159 @@ def _infer_layout(slide: Dict[str, Any]) -> str:
         return "quote"
     if set(kinds) == {"image"}:
         return "image"
-    if "image" in kinds and set(kinds) <= {"image", "paragraph", "bullets", "subhead"}:
+    if "image" in kinds and set(kinds) <= {"image", "paragraph", "bullets", "subhead", "quote"}:
         return "image-right" if len(blocks) > 1 else "image"
     if "code" in kinds and set(kinds) <= {"code", "paragraph"}:
         return "code"
     if "table" in kinds and set(kinds) <= {"table", "paragraph", "subhead"}:
         return "table"
     return "bullets"
+
+
+# ---------------------------------------------------------------------------
+# pagination: a blog post is not a slide deck, so keep every page within the
+# height a slide actually has instead of squeezing (or dropping) content
+# ---------------------------------------------------------------------------
+
+_BODY_W = 11.63  # 13.33 - 2 * 0.85 margins
+_BODY_PT = 18.5
+_BODY_FONT = "Segoe UI"
+
+TEXT_BUDGET = 4.5  # a page may shrink a little to fit; beyond that it is split
+TEXT_BESIDE_IMAGE = 1.6  # a page with a figure keeps this much text at most
+IMAGE_LEAD = 2.0  # ...and this much text may sit above the figure
+BLOCK_GAP = 0.22  # vertical gap the renderer leaves between two blocks
+_CJK_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+
+
+def _text_h(inlines: Sequence[Dict[str, Any]], size: float, width: float, spacing: float) -> float:
+    text = plain_text(inlines)
+    if not text:
+        return 0.0
+    measurer = default_measurer()
+    cap = max(1.0, measurer.capacity_em(max(width, 0.6), size))
+    lines = 0
+    for part in text.split("\n"):
+        lines += max(1, int(math.ceil(measurer.width_em(part, _BODY_FONT) / cap - 0.02)))
+    return lines * size * spacing / 72.0
+
+
+def _math_h(tex: str) -> float:
+    """A stacked matrix/cases formula is much taller than a one-line equation."""
+    rows = tex.count("\\") + 1
+    if any(tag in tex for tag in ("\\begin{array}", "\\begin{matrix}", "\\begin{pmatrix}", "\\begin{bmatrix}")):
+        return min(2.4, 0.9 + 0.22 * rows)
+    if "\\begin{aligned}" in tex or "\\begin{align}" in tex:
+        return min(2.2, 0.7 + 0.34 * rows)
+    if "\\frac" in tex or "\\dfrac" in tex or "\\sqrt" in tex:
+        return 1.7  # a stacked fraction is twice as tall as a flat equation
+    return 1.05
+
+
+def estimate_block_height(
+    block: Dict[str, Any], width: float = _BODY_W, size: float = _BODY_PT
+) -> float:
+    """Rendered height in inches — mirrors builder._block_height closely enough
+    to decide where to break a page, without building anything."""
+    t = block.get("type")
+    if t == "paragraph":
+        return _text_h(block.get("inlines", []), size, width, 1.35) + 0.06
+    if t == "subhead":
+        return size * 1.3 / 72.0 + 0.16
+    if t == "bullets":
+        total = 0.0
+        for item in block.get("items", []):
+            level = int(item.get("level", 0))
+            inner = width - 0.34 * (level + 1)
+            total += _text_h(item.get("inlines", []), size, inner, 1.32) + 0.11
+            for child in item.get("children", []):
+                total += estimate_block_height(child, inner - 0.3, size * 0.92)
+        return total or 0.4
+    if t == "code":
+        lines = (block.get("code") or "").split("\n") or [""]
+        longest = max((text_width_em(ln) for ln in lines), default=10)
+        code_size = min(size * 0.72, max(8.0, max(1.0, width - 0.7) * 72.0 / (max(longest, 1) * 0.62)))
+        return len(lines) * code_size * 1.42 / 72.0 + 0.52 + (0.34 if block.get("caption") else 0)
+    if t == "table":
+        rows = len(block.get("rows") or []) + (1 if block.get("header") else 0)
+        return max(0.4, rows) * 0.44 + 0.22 + (0.46 if block.get("caption") else 0)
+    if t == "quote":
+        return _text_h(block.get("inlines", []), size * 1.12, width - 0.5, 1.5) + 0.35
+    if t == "math":
+        return _math_h(block.get("tex", ""))
+    if t == "image":
+        return min(width * 0.68, 4.1) + (0.32 if block.get("caption") else 0)
+    return 0.3
+
+
+def _paginate_blocks(blocks: Sequence[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+    pages: List[List[Dict[str, Any]]] = []
+    cur: List[Dict[str, Any]] = []
+    text_h = 0.0
+    has_image = False
+
+    def flush() -> None:
+        nonlocal cur, text_h, has_image
+        if cur:
+            pages.append(cur)
+        cur, text_h, has_image = [], 0.0, False
+
+    for block in blocks:
+        kind = block.get("type")
+        if kind == "column-break":
+            cur.append(block)
+            continue
+        h = estimate_block_height(block)
+        if kind == "image":
+            # one figure per page: a second one starts a new slide, and a figure
+            # never shares a page with a listing or a table (they need full width)
+            wide = any(b.get("type") in ("code", "table", "math") for b in cur)
+            if has_image or wide or (cur and text_h > IMAGE_LEAD):
+                flush()
+            cur.append(block)
+            has_image = True
+            continue
+        gap = BLOCK_GAP if cur else 0.0
+        if has_image and (kind in ("code", "table", "math") or text_h + h + gap > TEXT_BESIDE_IMAGE):
+            # listings and tables need the full width: they never fit beside a figure
+            flush()
+        elif not has_image and text_h + h + gap > TEXT_BUDGET:
+            flush()
+        cur.append(block)
+        text_h += h
+    flush()
+    return pages
+
+
+def _cont_title(title: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    suffix = "（续）" if _CJK_RE.search(plain_text(title)) else " (cont.)"
+    return [dict(seg) for seg in title] + [{"type": "text", "text": suffix}]
+
+
+def _paginate_slides(slides: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Split slides whose content cannot fit into follow-up pages."""
+    out: List[Dict[str, Any]] = []
+    for slide in slides:
+        blocks = slide.get("blocks") or []
+        # hand-laid pages are left alone: the author already chose the layout
+        if not blocks or slide.get("layout") in ("cover", "section", "end", "columns"):
+            out.append(slide)
+            continue
+        pages = _paginate_blocks(blocks)
+        if len(pages) <= 1:
+            out.append(slide)
+            continue
+        for i, page_blocks in enumerate(pages):
+            clone = dict(slide)
+            clone["blocks"] = page_blocks
+            if i:
+                clone["title"] = _cont_title(slide.get("title") or [])
+                clone["notes"] = ""
+                clone["h2_section"] = False
+            out.append(clone)
+    for i, slide in enumerate(out, start=1):
+        slide["index"] = i
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -551,17 +738,23 @@ def _make_md() -> MarkdownIt:
 def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
     meta, body = split_frontmatter(text)
     body, store = extract_math(body)
+    if meta.get("split"):
+        opts = {**opts, "split": meta["split"]}
 
     chunks = split_slides(body)
     by_headings = False
-    if len(chunks) <= 1 and len(re.findall(r"^##\s+\S", body, re.M)) >= 2 and not opts.get("no_heading_split"):
-        chunks = split_by_headings(body)
+    # "###" also starts a page: a tutorial written as sections/subsections maps
+    # to one page per subsection instead of piling everything on one slide
+    levels = (2,) if str(opts.get("split", "h3")).lower() in ("h2", "2") else (2, 3)
+    if len(chunks) <= 1 and re.search(r"^##\s+\S", body, re.M) and not opts.get("no_heading_split"):
+        chunks = split_by_headings(body, levels)
         by_headings = True
 
     md = _make_md()
     bp = _BlockParser(md, store)
     warnings: List[str] = []
     slides: List[Dict[str, Any]] = []
+    section_label = ""
 
     for idx, chunk in enumerate(chunks):
         layout = None
@@ -593,6 +786,16 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
                 continue
             clean_lines.append(line)
 
+        if by_headings:
+            head = re.match(r"^(#{2,3})[ \t]+(.+?)\s*$", chunk.strip().split("\n", 1)[0])
+            if head:
+                label = _plain_label(head.group(2))
+                if len(head.group(1)) == 2:
+                    section_label = label
+                elif section_label and not kicker:
+                    # "###" page: the parent "##" becomes the small label above the title
+                    kicker = section_label
+
         parsed = bp.parse_chunk("\n".join(clean_lines))
         slide = {
             "index": len(slides) + 1,
@@ -607,6 +810,11 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
             "h2_section": bool(not by_headings and parsed.get("title_level") == 2),
         }
         slides.append(slide)
+
+    if meta.get("paginate", True) not in (False, "false", "no", 0, "off"):
+        slides = _paginate_slides(slides)
+    if not slides:
+        warnings.append("没有解析到任何内容，请检查文件是否为空或格式是否正确")
 
     deck = _finalize(meta, slides, warnings, opts)
     return deck

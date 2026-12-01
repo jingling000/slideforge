@@ -631,24 +631,33 @@ class DeckBuilder:
             return plans, sum(p["h"] for p in plans) + gap_total
 
         chosen = None
-        for scale in (1.0, 0.95, 0.9, 0.85, 0.8, 0.75):
+        for scale in (1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65):
             plans, total = measure(base * scale)
             if total <= avail_h:
                 chosen = (plans, base * scale, total, scale)
                 break
 
         if chosen is None:
-            plans, total = measure(base * 0.75)
+            size = base * 0.65
+            plans, total = measure(size)
             avail = max(0.4, avail_h - gap_total)
-            k = avail / total if total > 0 else 1.0
-            for plan in plans:
-                plan["h"] = max(0.3, plan["h"] * k)
-            if len(blocks) > 0:
-                where = f"第 {self._page_no} 页"
-                if self._page_title:
-                    where += f"「{self._page_title}」"
-                self.warnings.append(f"{where} 内容偏多，已自动压缩排版，建议拆分或精简")
-            return plans, base * 0.75
+            flexible = [p for p in plans if p["block"]["type"] in ("image", "math")]
+            rigid = sum(p["h"] for p in plans if p["block"]["type"] not in ("image", "math"))
+            if flexible and rigid + 0.5 * len(flexible) <= avail:
+                # figures and formulas scale freely; text does not, or it overlaps
+                # whatever comes after it
+                per = max(0.5, (avail - rigid) / len(flexible))
+                for plan in flexible:
+                    plan["h"] = per
+            elif total > avail:
+                k = avail / total if total > 0 else 1.0
+                for plan in plans:
+                    plan["h"] = max(0.3, plan["h"] * k)
+            where = f"第 {self._page_no} 页"
+            if self._page_title:
+                where += f"「{self._page_title}」"
+            self.warnings.append(f"{where} 内容偏多，已自动压缩排版，建议拆分或精简")
+            return plans, size
 
         plans, size, total, scale = chosen
         # sparse slides: grow the type a little so the page does not look empty
@@ -684,7 +693,8 @@ class DeckBuilder:
         if valign == "top":
             cy = y
         elif total_h < h * 0.66:
-            cy = y + (h - total_h) / 2
+            # sparse page: centre it, but not so far down that the title floats alone
+            cy = y + min((h - total_h) / 2, 1.0)
         for plan in plans:
             self._draw_block(slide, plan["block"], x, cy, w, plan["h"], size, align=align)
             cy += plan["h"] + gap
@@ -1020,7 +1030,12 @@ class DeckBuilder:
         if not path:
             add_rect(slide, x, y, w, h - cap_h, fill=self.colors["bg_alt"], line=self.colors["border"], radius=0.08, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
             return
-        pic = add_picture_fit(slide, path, x, y, w, h - cap_h)
+        try:
+            pic = add_picture_fit(slide, path, x, y, w, h - cap_h)
+        except Exception as exc:  # a format python-pptx cannot embed
+            self.resolver.warnings.append(f"图片无法嵌入（{exc}）：{block.get('src', '')}")
+            add_rect(slide, x, y, w, h - cap_h, fill=self.colors["bg_alt"], line=self.colors["border"], radius=0.08, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
+            return
         if self.image_border:
             # a hairline keeps screenshots from floating on white
             pic.line.color.rgb = _rgb(self.colors["border"])
@@ -1194,12 +1209,14 @@ class DeckBuilder:
         after = [b for b in blocks[last + 1 :] if b["type"] in ("paragraph", "subhead")]
         cursor = y
         if before:
-            used = self._render_flow(slide, before, MARGIN_X, cursor, CONTENT_W, min(1.3, h * 0.3), self.sizes["body"])
+            # reserve what the lead-in actually needs, or it spills onto the listing
+            lead_h = min(h * 0.45, sum(self._block_height(b, CONTENT_W, self.sizes["body"]) for b in before) + 0.1)
+            used = self._render_flow(slide, before, MARGIN_X, cursor, CONTENT_W, lead_h, self.sizes["body"])
             cursor += used + 0.14
         tail_h = 0.0
         if after:
             tail_h = min(
-                1.5,
+                h * 0.4,
                 sum(self._block_height(b, CONTENT_W, self.sizes["body"] * 0.95) for b in after) + 0.1,
             )
         if codes:
@@ -1240,6 +1257,27 @@ class DeckBuilder:
             top = max(cursor, y + avail + 0.12)
             self._render_flow(slide, rest, MARGIN_X, top, CONTENT_W, max(0.5, y + h - top), self.sizes["body"] * 0.92, valign="top")
 
+    def _draw_images(self, slide, imgs: Sequence[Dict[str, Any]], x: float, y: float, w: float, h: float) -> None:
+        """Draw one or more figures in the given area — never silently drop one."""
+        if not imgs:
+            return
+        if len(imgs) == 1:
+            self._draw_image(slide, imgs[0], x, y, w, h)
+            return
+        gap = 0.2
+        if len(imgs) <= 3:
+            slot = (h - gap * (len(imgs) - 1)) / len(imgs)
+            for i, img in enumerate(imgs):
+                self._draw_image(slide, img, x, y + i * (slot + gap), w, slot)
+            return
+        cols = 2
+        rows = int(math.ceil(len(imgs) / cols))
+        cw = (w - gap * (cols - 1)) / cols
+        ch = (h - gap * (rows - 1)) / rows
+        for i, img in enumerate(imgs):
+            r, c = divmod(i, cols)
+            self._draw_image(slide, img, x + c * (cw + gap), y + r * (ch + gap), cw, ch)
+
     def _layout_image(self, slide, ast) -> None:
         bottom = self._title(slide, ast) if ast.get("title") else 0.8
         y = max(BODY_Y, bottom + self.body_gap)
@@ -1247,10 +1285,22 @@ class DeckBuilder:
         imgs = [b for b in ast.get("blocks") or [] if b["type"] == "image"]
         rest = [b for b in ast.get("blocks") or [] if b["type"] != "image"]
         img_h = h - (0.9 if rest else 0)
-        for img in imgs[:1]:
-            self._draw_image(slide, img, MARGIN_X, y, CONTENT_W, img_h)
+        self._draw_images(slide, imgs, MARGIN_X, y, CONTENT_W, img_h)
         if rest:
             self._render_flow(slide, rest, MARGIN_X, y + img_h + 0.12, CONTENT_W, 0.8, self.sizes["body"] * 0.9)
+
+    def _image_aspect(self, block) -> float:
+        """Width / height of a figure, 0 when it cannot be read."""
+        path = self.resolver.resolve(block.get("src", ""))
+        if not path:
+            return 0.0
+        try:
+            from PIL import Image
+
+            with Image.open(path) as im:
+                return (im.width / im.height) if im.height else 0.0
+        except Exception:
+            return 0.0
 
     def _layout_image_right(self, slide, ast) -> None:
         bottom = self._title(slide, ast)
@@ -1259,13 +1309,28 @@ class DeckBuilder:
         blocks = ast.get("blocks") or []
         imgs = [b for b in blocks if b["type"] == "image"]
         rest = [b for b in blocks if b["type"] != "image"]
+        if imgs and self._image_aspect(imgs[0]) > 3.2:
+            # a very wide screenshot (a cropped table row, a toolbar) is unreadable
+            # in a half-width column: run it full bleed and put the text underneath
+            tail_h = 0.0
+            if rest:
+                needed = sum(
+                    self._block_height(b, CONTENT_W, self.sizes["body"] * 0.92) for b in rest
+                ) + GAP * max(0, len(rest) - 1)
+                tail_h = min(h * 0.5, max(0.9, needed))
+            self._draw_images(slide, imgs, MARGIN_X, y, CONTENT_W, max(1.2, h - tail_h - 0.12))
+            if rest:
+                self._render_flow(
+                    slide, rest, MARGIN_X, y + h - tail_h, CONTENT_W, tail_h, self.sizes["body"] * 0.92
+                )
+            return
         text_w = CONTENT_W * 0.46
         img_x = MARGIN_X + text_w + 0.5
         img_w = CONTENT_W - text_w - 0.5
         if rest:
-            self._render_flow(slide, rest, MARGIN_X, y, text_w, h, self.sizes["body"], grow=False)
-        if imgs:
-            self._draw_image(slide, imgs[0], img_x, y, img_w, h)
+            # text starts right under the title instead of floating in the middle
+            self._render_flow(slide, rest, MARGIN_X, y, text_w, h, self.sizes["body"], grow=False, valign="top")
+        self._draw_images(slide, imgs, img_x, y, img_w, h)
 
     def _layout_quote(self, slide, ast) -> None:
         blocks = ast.get("blocks") or []

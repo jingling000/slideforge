@@ -440,11 +440,15 @@
       const h = H - y - 0.85 * IN;
       const imgs = (slide.blocks || []).filter((b) => b.type === "image");
       const rest = (slide.blocks || []).filter((b) => b.type !== "image");
-      inner += `<div style="position:absolute;left:${px(MX)};top:${px(y)};width:${px(CW)};height:${px(
-        h
-      )};display:grid;grid-template-columns:46% 54%;gap:${px(36)}">
+      // figures wider than ~3.2:1 read better full bleed, with the text under them
+      // (the pptx renderer does the same, see builder._layout_image_right)
+      inner += `<div class="s-imgright" style="position:absolute;left:${px(MX)};top:${px(y)};width:${px(
+        CW
+      )};height:${px(h)};display:grid;grid-template-columns:46% 54%;gap:${px(36)}">
         <div class="s-body" style="position:static;gap:${px(14)}">${flowBlock({ blocks: rest }, theme)}</div>
-        <div class="s-body" style="position:static">${imgs.map((b) => imageBlockHTML(b, theme)).join("")}</div>
+        <div class="s-body s-imgright-figure" style="position:static">${imgs
+          .map((b) => imageBlockHTML(b, theme))
+          .join("")}</div>
       </div>`;
     } else if (slide.layout === "image") {
       const t = titleBlock(slide, theme);
@@ -520,6 +524,7 @@
       .join("");
 
     rescaleAll();
+    widenImageSlides();
     requestAnimationFrame(() => {
       document.querySelectorAll("[data-fit]").forEach(fitBody);
     });
@@ -732,6 +737,25 @@
     editor.placeholder = MODE_PLACEHOLDERS[state.mode] || MODE_PLACEHOLDERS.md;
     const hint = $("editorHint");
     if (hint) hint.innerHTML = MODE_HINTS[state.mode] || MODE_HINTS.md;
+  }
+
+  // A cropped toolbar / table row screenshot is unreadable in a half-width column:
+  // once the bitmap has loaded, stack it above the text like the pptx does.
+  function widenImageSlides() {
+    document.querySelectorAll(".s-imgright").forEach((grid) => {
+      const figure = grid.querySelector(".s-imgright-figure");
+      const img = figure && figure.querySelector("img");
+      if (!img) return;
+      const apply = () => {
+        if (!img.naturalWidth || !img.naturalHeight) return;
+        if (img.naturalWidth / img.naturalHeight <= 3.2) return;
+        grid.style.gridTemplateColumns = "1fr";
+        grid.style.gridTemplateRows = "minmax(0, 1fr) auto";
+        figure.style.order = "-1";
+      };
+      if (img.complete) apply();
+      else img.addEventListener("load", apply, { once: true });
+    });
   }
 
   function updateDocMeta() {

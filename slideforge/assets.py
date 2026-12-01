@@ -33,9 +33,34 @@ class AssetResolver:
         key = (src or "").strip()
         if key in self._memo:
             return self._memo[key]
-        path = self._resolve(key)
+        path = self._ensure_pptx_format(self._resolve(key))
         self._memo[key] = path
         return path
+
+    def _ensure_pptx_format(self, path: Optional[str]) -> Optional[str]:
+        """WebP / SVG / AVIF cannot be embedded by python-pptx: cache a PNG copy."""
+        if not path:
+            return path
+        try:
+            from PIL import Image
+
+            with Image.open(path) as im:
+                fmt = (im.format or "").upper()
+                if fmt in ("PNG", "JPEG", "GIF", "BMP", "TIFF", "WMF", "EMF"):
+                    return path
+                out = self.cache_dir / f"{Path(path).stem}-{hashlib.sha1(path.encode()).hexdigest()[:8]}.png"
+                if not out.exists():
+                    frame = im.convert("RGBA") if im.mode in ("RGBA", "LA", "P") else im.convert("RGB")
+                    if frame.mode == "RGBA":  # flatten transparency onto white
+                        from PIL import Image as _Image
+
+                        flat = _Image.new("RGB", frame.size, (255, 255, 255))
+                        flat.paste(frame, mask=frame.split()[-1])
+                        frame = flat
+                    frame.save(out, "PNG")
+                return str(out)
+        except Exception:
+            return path
 
     def size(self, path: str) -> Tuple[int, int]:
         try:
