@@ -1,12 +1,12 @@
 # SlideForge
 
-**把 Markdown / JSON 变成一份能直接讲、也能直接改的 PPTX。**
+**把 Markdown / LaTeX / JSON 变成一份能直接讲、也能直接改的 PPTX。**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.9%2B-3776ab.svg)](pyproject.toml)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](#参与贡献)
 
-写 Markdown，导出 PowerPoint。公式、代码、表格、图片、分栏都由同一份内容生成，**生成的 pptx 里每一段文字都是可编辑的文本框**，不是一张张截图。
+写 Markdown 或丢进一份 `.tex`，导出 PowerPoint。公式、代码、表格、图片、分栏都由同一份内容生成，**生成的 pptx 里每一段文字都是可编辑的文本框**，不是一张张截图。
 
 两种风格，一句话切换：**论文白**（白底、三线表、图注编号、公式编号，科研报告与答辩直接用）和**夜幕深色**（深底冷蓝、渐变封面，适合技术分享）。再往下还有四套配色可以挑。
 
@@ -26,7 +26,7 @@ SlideForge 的思路是：
 
 ## 特性
 
-- **输入**：Markdown（含 YAML frontmatter）、JSON、YAML
+- **输入**：Markdown（含 YAML frontmatter）、LaTeX（beamer / article）、JSON、YAML
 - **输出**：16:9 `.pptx`，文字可编辑，支持备注（演讲者视图可直接看到）
 - **公式**：行内 `$...$`、独立 `$$...$$`；矩阵 `pmatrix/bmatrix/vmatrix`、`cases`、`aligned` 多行；公式里可以写中文（`\text{毛利率}`）
 - **代码**：自带轻量高亮（Python / JS / TS / Java / Go / Rust / C / C++ / SQL / Bash / JSON / YAML），不依赖 Pygments
@@ -53,10 +53,11 @@ pip install -e ".[web]"      # 只要命令行可以去掉 [web]
 ## 快速开始
 
 ```bash
-slideforge demo -o demo.md          # 生成一份示例
-slideforge build demo.md            # 得到 demo.pptx
-slideforge build examples/paper.md  # 科研报告示例（白底 + 章节标签 + 公式 + 图表）
-slideforge serve                    # 打开本地工作台 http://127.0.0.1:8000
+slideforge demo -o demo.md                      # 生成一份 Markdown 示例
+slideforge build demo.md                        # 得到 demo.pptx
+slideforge build examples/paper.md              # 科研报告示例（白底 + 章节标签 + 公式 + 图表）
+slideforge build examples/gnn-talk.tex          # 同一份内容的 LaTeX / beamer 版本
+slideforge serve                                # 打开本地工作台 http://127.0.0.1:8000
 ```
 
 也可以在 Python 里用：
@@ -213,6 +214,36 @@ def build_deck(source: str, theme: str = "thesis"):
 
 ---
 
+## LaTeX 输入
+
+`.tex` 可以直接拖进工作台，也可以 `slideforge build talk.tex`。beamer 和 article 两种写法都支持：内部先把 LaTeX 翻译成同一套 Markdown 方言，再走原有的渲染管线，所以主题、三线表、图注编号、公式编号、实时预览完全一致。
+
+```bash
+slideforge demo --format tex -o demo.tex            # 一份 beamer 示例
+slideforge build examples/gnn-talk.tex --style paper # 14 页组会报告
+```
+
+| LaTeX 写法 | 变成什么 |
+| --- | --- |
+| `\section{}`、`\begin{frame}` | beamer：一个 frame 一页，section 单独成章节页；article：section / subsection 各成一页，过长自动拆出「（续）」页 |
+| `itemize` / `enumerate` / `description` | 项目符号 / 编号列表 / `**术语**：解释`，支持嵌套 |
+| `\textbf` `\emph` `\texttt` `\href` `\cite` `\ref` `\eqref` | 加粗、斜体、行内代码、链接、`[key]`、图表与公式编号（「图 1」「式 (2)」） |
+| `equation` / `align` / `\[...\]` / `$...$` | 独立公式（自动编号）、对齐多行、行内公式 |
+| `tabular` + `\toprule`/`\midrule`/`\bottomrule` | 三线表，`\caption` 变成表注，数字列右对齐 |
+| `figure` + `\includegraphics` | 图片 + 图注，`\ref` 指向的编号会自动对上 |
+| `lstlisting` / `minted` / `verbatim` | 代码块（按语言高亮），`caption=` 变成代码注 |
+| `theorem` / `lemma` / `proof` … | 引用块 + 自动编号的「定理 1（名称）」 |
+| `columns` / `column` | 两栏布局 |
+| `block` / `alertblock` | 小标题 + 正文 |
+| `\note{}`、`notes` 环境 | 演讲者备注 |
+| `\input{}` / `\include{}` | 递归展开同目录子文件（找不到会提示） |
+
+`\pause`、`\only<2>{…}`、`\item<1->` 这类 overlay 语法会被展开成静态内容；`\titlepage` 的 frame 会合并到封面，避免重复。
+
+**不支持**的部分会明确警告而不是静默出错：TikZ / pgfplots 图形、PDF 格式的插图（先导出为 PNG）、宏包自己画的特殊排版。警告会出现在命令行输出、工作台提示和 `X-Warnings` 响应头里。
+
+即使文件名是 `.md`，只要内容里有 `\documentclass`、`\begin{frame}` 之类的特征，也会自动按 LaTeX 解析——直接粘贴一段 `.tex` 到编辑器里就能看到效果。
+
 ## JSON / YAML 输入
 
 适合「用脚本批量生成 PPT」的场景：
@@ -314,7 +345,7 @@ slideforge build demo.md -t my-theme.json
 | `slideforge parse <file> [-o ast.json]` | 只解析，输出中间 AST，方便调试或二次开发 |
 | `slideforge serve [--host] [--port] [--no-open]` | 启动本地 Web 工作台 |
 | `slideforge themes` | 列出内置主题 |
-| `slideforge demo [-o demo.md]` | 导出示例 Markdown |
+| `slideforge demo [-o demo.md] [--format md\|tex]` | 导出示例（Markdown 或 beamer） |
 
 也可用 `python -m slideforge …`。
 
@@ -327,7 +358,7 @@ slideforge build demo.md -t my-theme.json
   响应头里 `X-Slide-Count` 是页数、`X-Warnings` 是 URL 编码的警告（缺图、公式降级等），
   文件名同时给 ASCII 兜底和 RFC 5987 编码，中文名不会乱码
 - `GET /api/themes` → 全部主题 + 两个风格预设 `styles`（`paper` / `dark`）
-- `GET /api/sample`、`GET /api/health`，`/api/docs` 是自动生成的 Swagger
+- `GET /api/sample[?format=tex]`、`GET /api/health`，`/api/docs` 是自动生成的 Swagger
 
 ## 项目结构
 
@@ -335,6 +366,7 @@ slideforge build demo.md -t my-theme.json
 slideforge/
 ├─ slideforge/
 │  ├─ parser.py      Markdown/JSON → 幻灯片 AST（分页、frontmatter、公式占位、版式推断）
+│  ├─ latex.py       LaTeX（beamer/article）→ 同一套 Markdown 方言
 │  ├─ builder.py     AST → pptx（11 种版式、自适应排版、页脚页码）
 │  ├─ pptx_kit.py    python-pptx 的补丁层（项目符号、边框、圆角、渐变、图片适配）
 │  ├─ mathrender.py  LaTeX → 透明 PNG（mathtext / latex，矩阵与多行合成）
@@ -345,7 +377,7 @@ slideforge/
 │  ├─ server.py      FastAPI 工作台
 │  ├─ cli.py         命令行
 │  └─ web/           前端（原生 HTML/CSS/JS，KaTeX + highlight.js 走 CDN）
-├─ examples/         paper.md（科研报告，白底示例）/ demo.md / demo.json / 配图
+├─ examples/         paper.md / gnn-talk.tex（同一份科研报告）/ demo.md / demo.json / 配图
 ├─ tools/            pptx_preview.py：把 pptx 近似渲染成 PNG，用于开发时肉眼验收
 └─ tests/            pytest
 ```
@@ -356,6 +388,7 @@ slideforge/
 - **公式**：mathtext 不支持 `\begin{array}`、`\overbrace` 等少数写法，会退化成本文渲染并在控制台提示；装了 TeX 后走 `latex` 引擎就没这个问题。公式在 pptx 里是图片，不可编辑（这是 OMML 之外的通病）。
 - **emoji**：会随系统字体渲染，部分环境是黑白或方框。
 - **自动排版是估算**：程序用真实字体度量换行，但 PowerPoint 的断行/字距不可能 100% 复刻。文字量特别大的页面建议手动拆页——`slideforge build` 会提示「内容偏多」。
+- **LaTeX**：只做了「讲稿/论文 → 幻灯片」需要的子集，不是完整的 TeX 引擎。TikZ、`pgfplots`、PDF 插图、自定义宏包的特殊排版无法还原；未知命令会尽量保留文字内容并给出警告。`align` 的对齐点（`&`）在 mathtext 引擎下会被忽略，装了 TeX 后由 `latex` 引擎负责对齐。
 - **远程图片**：默认允许下载（12 MB 上限、12 秒超时）。如果要把它部署成公网服务，请设置 `SLIDEFORGE_ALLOW_REMOTE=0`，避免 SSRF。
 
 ## 参与贡献
@@ -380,13 +413,14 @@ python tools/pptx_preview.py out.pptx -o previews       # 把产物渲染成 PNG
 
 ## English
 
-**SlideForge turns Markdown, JSON or YAML into a real, editable PowerPoint deck.** It parses your document into a slide AST, then renders it twice: once to a native `.pptx` with python-pptx, once to a live browser preview. LaTeX (inline & display, matrices, cases, aligned blocks, even Chinese labels), syntax-highlighted code, tables, images and two-column layouts are all supported.
+**SlideForge turns Markdown, LaTeX (beamer/article), JSON or YAML into a real, editable PowerPoint deck.** It parses your document into a slide AST, then renders it twice: once to a native `.pptx` with python-pptx, once to a live browser preview. LaTeX (inline & display, matrices, cases, aligned blocks, even Chinese labels), syntax-highlighted code, tables, images and two-column layouts are all supported.
 
 Pick a look with `--style`: **`paper`** is a quiet white research layout — booktabs tables, auto-numbered figures and tables (图 1 / 表 1), equation numbers, a small section label above every title — while **`dark`** is a deep-navy deck with a gradient cover, built for tech talks. Four more themes and JSON theme files are included, plus a local FastAPI workbench where you can drag a file in and click "generate".
 
 ```bash
 pip install -e ".[web]"
 slideforge demo -o demo.md && slideforge build demo.md   # -> demo.pptx
+slideforge build examples/gnn-talk.tex --style paper      # LaTeX / beamer input
 slideforge serve                                          # workbench on :8000
 ```
 

@@ -18,11 +18,12 @@ from pydantic import BaseModel
 from . import __version__
 from .assets import embed_data_uris
 from .builder import build_deck
+from .latex import demo_latex
 from .parser import DECK_SAMPLE, ParseError, parse_any
 from .themes import DEFAULT_THEME_NAME, THEME_ORDER, load_theme, resolve_style, style_summary, theme_summary
 
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-SOURCE_EXT = {".md", ".markdown", ".mdx", ".txt", ".json", ".yaml", ".yml"}
+SOURCE_EXT = {".md", ".markdown", ".mdx", ".txt", ".json", ".yaml", ".yml", ".tex", ".latex", ".ltx"}
 
 
 def _safe_relpath(name: str) -> str:
@@ -116,8 +117,10 @@ def get_themes() -> dict:
 
 
 @app.get("/api/sample")
-def get_sample() -> dict:
-    return {"content": DECK_SAMPLE}
+def get_sample(format: str = "md") -> dict:
+    if format.lower() in ("tex", "latex"):
+        return {"content": demo_latex(), "filename": "demo.tex"}
+    return {"content": DECK_SAMPLE, "filename": "demo.md"}
 
 
 @app.post("/api/preview")
@@ -162,7 +165,7 @@ async def convert(
             source_name = Path(rel).name
 
     if not source_text:
-        raise HTTPException(status_code=400, detail="请上传 .md/.json 文件，或直接粘贴内容")
+        raise HTTPException(status_code=400, detail="请上传 .md / .tex / .json 文件，或直接粘贴内容")
 
     try:
         deck = _parse(source_text, source_name, str(workdir))

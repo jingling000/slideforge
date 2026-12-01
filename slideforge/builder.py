@@ -508,7 +508,9 @@ class DeckBuilder:
             if not pending:
                 return
             tw = max(pending["w"], 0.05)
-            box, tf = add_textbox(slide, cx, y, tw + 0.06, line_h, anchor="middle", wrap=False)
+            # a little slack: measured widths differ slightly from PowerPoint's own
+            # shaping, and `wrap=False` means the extra room is never visible
+            box, tf = add_textbox(slide, cx, y, tw + 0.35, line_h, anchor="middle", wrap=False)
             p = tf.paragraphs[0]
             p.line_spacing = 1.0
             run = p.add_run()
@@ -793,8 +795,10 @@ class DeckBuilder:
         code_size = max(8.0, min(width_limit, height_limit, 21.0, self.sizes["code"] * 1.7))
         line_h = code_size * 1.42 / 72.0
         natural_h = len(lines) * line_h + 2 * pad_y
-        panel_h = min(max(h, 0.6), natural_h)
-        panel_y = y + max(0.0, (h - panel_h) / 2)
+        cap_h = 0.34 if block.get("caption") else 0.0  # room for the caption below
+        avail = max(0.6, h - cap_h)
+        panel_h = min(avail, natural_h)
+        panel_y = y + max(0.0, (h - cap_h - panel_h) / 2)
         add_rect(
             slide,
             x,
@@ -1182,20 +1186,34 @@ class DeckBuilder:
         y = max(BODY_Y, bottom + self.body_gap)
         h = SLIDE_H - y - 0.8
         blocks = ast.get("blocks") or []
-        paras = [b for b in blocks if b["type"] in ("paragraph", "subhead")]
         codes = [b for b in blocks if b["type"] == "code"]
+        # text before the first listing goes on top, text after the last one below
+        first = next((i for i, b in enumerate(blocks) if b["type"] == "code"), 0)
+        last = max((i for i, b in enumerate(blocks) if b["type"] == "code"), default=-1)
+        before = [b for b in blocks[:first] if b["type"] in ("paragraph", "subhead")]
+        after = [b for b in blocks[last + 1 :] if b["type"] in ("paragraph", "subhead")]
         cursor = y
-        if paras:
-            used = self._render_flow(slide, paras, MARGIN_X, cursor, CONTENT_W, min(1.3, h * 0.28), self.sizes["body"])
+        if before:
+            used = self._render_flow(slide, before, MARGIN_X, cursor, CONTENT_W, min(1.3, h * 0.3), self.sizes["body"])
             cursor += used + 0.14
+        tail_h = 0.0
+        if after:
+            tail_h = min(
+                1.5,
+                sum(self._block_height(b, CONTENT_W, self.sizes["body"] * 0.95) for b in after) + 0.1,
+            )
         if codes:
-            remaining = max(1.0, y + h - cursor) - GAP * (len(codes) - 1)
+            remaining = max(1.0, y + h - cursor - tail_h) - GAP * (len(codes) - 1)
             weights = [max(1, (c.get("code") or "").count("\n") + 1) for c in codes]
             total_w = sum(weights)
             for c, wt in zip(codes, weights):
-                slot = remaining * wt / total_w
+                slot = max(0.8, remaining * wt / total_w)
                 self._draw_code(slide, c, MARGIN_X, cursor, CONTENT_W, slot, self.sizes["code"])
                 cursor += slot + GAP
+        if after:
+            self._render_flow(
+                slide, after, MARGIN_X, y + h - tail_h, CONTENT_W, tail_h, self.sizes["body"] * 0.95
+            )
 
     def _layout_table(self, slide, ast) -> None:
         bottom = self._title(slide, ast)

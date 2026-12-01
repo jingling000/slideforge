@@ -12,6 +12,7 @@ from typing import List, Optional
 
 from . import __version__
 from .builder import build_deck
+from .latex import demo_latex
 from .parser import DECK_SAMPLE, ParseError, parse_any, parse_markdown
 from .themes import (
     DEFAULT_THEME_NAME,
@@ -98,8 +99,13 @@ def cmd_themes(args: argparse.Namespace) -> int:
 
 
 def cmd_demo(args: argparse.Namespace) -> int:
-    out = Path(args.output or "demo.md")
-    out.write_text(DECK_SAMPLE, encoding="utf-8")
+    fmt = (getattr(args, "format", None) or "md").lower()
+    if fmt in ("tex", "latex"):
+        out = Path(args.output or "demo.tex")
+        out.write_text(demo_latex(), encoding="utf-8")
+    else:
+        out = Path(args.output or "demo.md")
+        out.write_text(DECK_SAMPLE, encoding="utf-8")
     print(f"已写入示例：{out}")
     return 0
 
@@ -125,13 +131,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="slideforge",
-        description="把 Markdown / JSON / YAML 变成漂亮的 PPTX（支持公式、代码、表格）。",
+        description="把 Markdown / LaTeX / JSON / YAML 变成漂亮的 PPTX（支持公式、代码、表格）。",
     )
     p.add_argument("-V", "--version", action="version", version=f"slideforge {__version__}")
     sub = p.add_subparsers(dest="command")
 
     b = sub.add_parser("build", help="生成 pptx")
-    b.add_argument("input", help="输入的 .md / .json / .yaml 文件")
+    b.add_argument("input", help="输入的 .md / .tex / .json / .yaml 文件")
     b.add_argument("-o", "--output", help="输出 .pptx 路径")
     b.add_argument("-t", "--theme", help=f"主题名：{', '.join(THEME_ORDER)} 或主题 JSON 路径")
     b.add_argument(
@@ -159,8 +165,14 @@ def build_parser() -> argparse.ArgumentParser:
     th = sub.add_parser("themes", help="列出内置主题")
     th.set_defaults(func=cmd_themes)
 
-    d = sub.add_parser("demo", help="导出一份示例 markdown")
+    d = sub.add_parser("demo", help="导出一份示例（Markdown 或 LaTeX）")
     d.add_argument("-o", "--output")
+    d.add_argument(
+        "--format",
+        choices=["md", "tex"],
+        default="md",
+        help="示例格式：md（默认）或 tex（beamer）",
+    )
     d.set_defaults(func=cmd_demo)
 
     s = sub.add_parser("serve", help="启动本地 Web 工作台")

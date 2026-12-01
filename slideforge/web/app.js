@@ -14,6 +14,18 @@
   const BODY_Y = 1.92 * IN;
   const BODY_H = H - BODY_Y - 0.95 * IN;
 
+  const MODE_FILENAMES = { md: "deck.md", tex: "deck.tex", json: "deck.json" };
+  const MODE_PLACEHOLDERS = {
+    md: "在这里粘贴 Markdown…",
+    tex: "在这里粘贴 LaTeX（beamer / article）…",
+    json: "在这里粘贴 JSON 或 YAML…",
+  };
+  const MODE_HINTS = {
+    md: '用 <code>---</code> 分页 · <code>$$…$$</code> 写公式 · <code>&lt;!-- layout: code --&gt;</code> 指定版式',
+    tex: 'beamer：每个 <code>frame</code> 一页 · article：每个 <code>section</code> 一页 · 也支持 <code>\input</code> 子文件',
+    json: '与 Markdown 相同的版式：<code>slides[]</code> 里写 <code>title</code> / <code>bullets</code> / <code>table</code> …',
+  };
+
   const state = {
     content: "",
     filename: "deck.md",
@@ -614,7 +626,7 @@
         throw new Error(data.detail || `HTTP ${res.status}`);
       }
       const blob = await res.blob();
-      const name = (state.filename || "deck.md").replace(/\.(md|markdown|txt|json|ya?ml)$/i, "") + ".pptx";
+      const name = (state.filename || "deck.md").replace(/\.(md|markdown|txt|tex|latex|ltx|json|ya?ml)$/i, "") + ".pptx";
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -641,10 +653,11 @@
 
   async function loadSample() {
     try {
-      const res = await fetch("/api/sample");
+      const qs = state.mode === "tex" ? "?format=tex" : "";
+      const res = await fetch(`/api/sample${qs}`);
       const data = await res.json();
       editor.value = data.content;
-      state.filename = "demo.md";
+      state.filename = state.mode === "tex" ? "demo.tex" : "demo.md";
       state.files = [];
       updateDocMeta();
       preview();
@@ -714,6 +727,13 @@
     });
   }
 
+  function paintMode() {
+    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === state.mode));
+    editor.placeholder = MODE_PLACEHOLDERS[state.mode] || MODE_PLACEHOLDERS.md;
+    const hint = $("editorHint");
+    if (hint) hint.innerHTML = MODE_HINTS[state.mode] || MODE_HINTS.md;
+  }
+
   function updateDocMeta() {
     $("docMeta").textContent = `${state.filename} · ${editor.value.length} 字符`;
   }
@@ -768,11 +788,13 @@
     const list = Array.from(fileList || []);
     if (!list.length) return;
     state.files = list;
-    const src = list.find((f) => /\.(md|markdown|txt|json|ya?ml)$/i.test(f.name));
+    const src = list.find((f) => /\.(md|markdown|txt|tex|latex|ltx|json|ya?ml)$/i.test(f.name));
     if (src) {
       state.filename = src.name;
-      state.mode = /\.json$/i.test(src.name) ? "json" : "md";
-      document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === state.mode));
+      if (/\.(tex|latex|ltx)$/i.test(src.name)) state.mode = "tex";
+      else if (/\.(json|ya?ml)$/i.test(src.name)) state.mode = "json";
+      else state.mode = "md";
+      paintMode();
       try {
         editor.value = await readFile(src);
       } catch (e) {
@@ -810,13 +832,10 @@
     document.querySelectorAll(".tab").forEach((tab) => {
       tab.addEventListener("click", () => {
         state.mode = tab.dataset.mode;
-        document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === tab));
-        if (state.mode === "json") {
-          state.filename = "deck.json";
-        } else if (!/\.(md|markdown|txt)$/i.test(state.filename)) {
-          state.filename = "deck.md";
-        }
+        paintMode();
+        state.filename = MODE_FILENAMES[state.mode] || "deck.md";
         updateDocMeta();
+        preview();
       });
     });
 
@@ -824,7 +843,7 @@
     $("clearBtn").addEventListener("click", () => {
       editor.value = "";
       state.files = [];
-      state.filename = state.mode === "json" ? "deck.json" : "deck.md";
+      state.filename = MODE_FILENAMES[state.mode] || "deck.md";
       updateDocMeta();
       preview();
       editor.focus();
@@ -889,7 +908,14 @@
   }
 
   async function boot() {
+    // deep link: /?mode=tex opens the workbench with a LaTeX sample
+    const modeParam = (new URLSearchParams(location.search).get("mode") || "").toLowerCase();
+    if (MODE_FILENAMES[modeParam]) {
+      state.mode = modeParam;
+      state.filename = MODE_FILENAMES[modeParam];
+    }
     bind();
+    paintMode();
     try {
       const res = await fetch("/api/themes");
       const data = await res.json();

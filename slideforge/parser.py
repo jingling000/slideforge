@@ -349,14 +349,16 @@ class _BlockParser:
             if ty in ("fence", "code_block"):
                 info = (getattr(tok, "info", "") or "").strip()
                 lang = info.split()[0] if info else "text"
+                info_caption = info.split(None, 1)[1].strip() if len(info.split(None, 1)) > 1 else ""
                 blocks.append(
                     {
                         "type": "code",
                         "lang": lang or "text",
                         "code": (tok.content or "").rstrip("\n"),
-                        "caption": info.split(None, 1)[1].strip() if len(info.split(None, 1)) > 1 else "",
+                        "caption": pending_caption or info_caption,
                     }
                 )
+                pending_caption = ""
                 i += 1
                 continue
 
@@ -846,12 +848,33 @@ def deck_from_data(data: Any, **opts: Any) -> Dict[str, Any]:
     return deck
 
 
+_LATEX_HINT_RE = re.compile(
+    r"\\documentclass|\\begin\{document\}|\\begin\{frame\}|\\usetheme|\\frametitle"
+)
+
+
+def looks_like_latex(text: str) -> bool:
+    """True for content that is clearly a LaTeX document rather than Markdown."""
+    head = text.lstrip()[:6000]
+    head = re.sub(r"```.*?```", "", head, flags=re.S)  # ignore embedded examples
+    return bool(_LATEX_HINT_RE.search(head))
+
+
 def parse_any(text: str, filename: str = "", **opts: Any) -> Dict[str, Any]:
     ext = Path(filename or "").suffix.lower()
     if ext in (".json",):
         return parse_json(text, **opts)
     if ext in (".yaml", ".yml"):
         return parse_yaml(text, **opts)
+    if ext in (".tex", ".latex", ".ltx"):
+        from .latex import parse_latex
+
+        return parse_latex(text, filename, **opts)
+    if isinstance(text, str) and looks_like_latex(text):
+        # pasted content (or a .md file that is really LaTeX): follow the content
+        from .latex import parse_latex
+
+        return parse_latex(text, filename, **opts)
     return parse_markdown(text, **opts)
 
 
@@ -959,6 +982,7 @@ __all__ = [
     "parse_json",
     "parse_yaml",
     "parse_any",
+    "looks_like_latex",
     "deck_from_data",
     "extract_math",
     "split_slides",

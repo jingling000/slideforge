@@ -1,4 +1,4 @@
-"""SlideForge — turn Markdown / JSON into a polished .pptx.
+"""SlideForge — turn Markdown / LaTeX / JSON into a polished .pptx.
 
 Quick start::
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = [
     "__version__",
     "render",
@@ -18,6 +18,7 @@ __all__ = [
     "parse_any",
     "parse_markdown",
     "parse_json",
+    "parse_latex",
     "get_theme",
     "load_theme",
     "theme_summary",
@@ -52,6 +53,10 @@ def __getattr__(name: str) -> Any:  # lazy re-exports keep import time tiny
         from . import parser
 
         return getattr(parser, name)
+    if name in ("parse_latex", "latex_to_markdown"):
+        from . import latex
+
+        return getattr(latex, name)
     if name in ("get_theme", "load_theme", "theme_summary", "THEME_ORDER", "BUILTIN_THEMES"):
         from . import themes
 
