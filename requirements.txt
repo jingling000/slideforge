@@ -1,0 +1,13 @@
+python-pptx>=0.6.23
+matplotlib>=3.6
+markdown-it-py>=2.2
+PyYAML>=6.0
+Pillow>=9.0
+
+# Web 工作台（可选）
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+
+# 开发
+pytest>=7.4

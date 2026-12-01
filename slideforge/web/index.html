@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SlideForge · Markdown / LaTeX 一键变 PPT</title>
+    <meta name="description" content="把 Markdown / LaTeX / JSON 变成漂亮的 PPTX，支持公式、代码、表格与实时预览。" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234F9CF9'/%3E%3Cpath d='M8 22V10h3l5 7 5-7h3v12h-3v-7l-5 7-5-7v7z' fill='%230B1220'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/static/styles.css" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css"
+      integrity="sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+WdtXRGWt2kTvGFasHpSy3SV"
+      crossorigin="anonymous"
+    />
+    <script
+      defer
+      src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"
+      integrity="sha384-XjKyOOlGwcjNTAIQHIpgOno0Hl1YQqzUOEleOLALmuqehneUG+vnGctmUb0ZY0l8"
+      crossorigin="anonymous"
+    ></script>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/atom-one-dark.min.css"
+    />
+    <script defer src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/common.min.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">SF</div>
+        <div>
+          <h1>SlideForge</h1>
+          <p>Markdown / LaTeX → PPTX · 公式 · 代码 · 表格</p>
+        </div>
+      </div>
+
+      <div class="style-bar">
+        <div class="style-switch" id="styleSwitch" role="group" aria-label="风格"></div>
+        <div class="theme-picker" id="themePicker" role="group" aria-label="更多主题"></div>
+      </div>
+
+      <div class="actions">
+        <button class="btn ghost" id="sampleBtn" title="载入示例">示例</button>
+        <button class="btn ghost" id="clearBtn" title="清空编辑器">清空</button>
+        <button class="btn primary" id="exportBtn">
+          <span id="exportLabel">生成 PPTX</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="pane editor-pane">
+        <div class="pane-head">
+          <div class="tabs" role="tablist">
+            <button class="tab active" data-mode="md">Markdown</button>
+            <button class="tab" data-mode="tex">LaTeX</button>
+            <button class="tab" data-mode="json">JSON / YAML</button>
+          </div>
+          <div class="meta" id="docMeta">—</div>
+        </div>
+
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="fileInput" accept=".md,.markdown,.txt,.tex,.latex,.ltx,.json,.yaml,.yml,image/*" multiple hidden />
+          <div class="dz-inner">
+            <strong>拖拽文件到此处</strong>
+            <span>支持 .md / .tex / .json，可同时拖入图片素材</span>
+            <button class="btn tiny" id="pickBtn" type="button">选择文件</button>
+          </div>
+        </div>
+
+        <div class="editor-body">
+          <textarea id="editor" spellcheck="false" placeholder="在这里粘贴 Markdown / LaTeX…"></textarea>
+        </div>
+
+        <div class="pane-foot">
+          <div class="status" id="status">就绪</div>
+          <div class="hint" id="editorHint">用 <code>---</code> 分页 · <code>$$…$$</code> 写公式 · <code>&lt;!-- layout: code --&gt;</code> 指定版式</div>
+        </div>
+      </section>
+
+      <section class="pane preview-pane">
+        <div class="pane-head">
+          <div class="preview-title">预览 <span id="slideCount" class="badge">0</span></div>
+          <div class="meta" id="activeThemeLabel"></div>
+        </div>
+        <div class="preview-scroll" id="previewScroll">
+          <div class="slides" id="slides"></div>
+          <div class="empty-state" id="emptyState">
+            <div class="empty-icon">▤</div>
+            <p>左边写点什么，右侧会实时出现幻灯片</p>
+          </div>
+        </div>
+        <div class="warnings" id="warnings" hidden></div>
+      </section>
+    </main>
+
+    <div class="lightbox" id="lightbox" hidden>
+      <button class="lightbox-close" id="lbClose" aria-label="关闭">×</button>
+      <button class="lightbox-nav prev" id="lbPrev" aria-label="上一页">‹</button>
+      <div class="lightbox-stage" id="lbStage"></div>
+      <button class="lightbox-nav next" id="lbNext" aria-label="下一页">›</button>
+      <div class="lightbox-counter" id="lbCounter"></div>
+    </div>
+
+    <div class="toast" id="toast" hidden></div>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

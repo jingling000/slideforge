@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ubuntu-latest 已经切到 26.04，setup-python 在它上面找不到 3.9，所以 3.9 固定用 22.04
+          - os: ubuntu-22.04
+            python-version: "3.9"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: windows-latest
+            python-version: "3.9"
+          - os: windows-latest
+            python-version: "3.12"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[web,dev]"
+
+      - name: Run tests
+        run: pytest -q
+
+      # 输出目录用 output/（已在 .gitignore 里）：Windows 上 /tmp 并不存在
+      - name: Build the examples
+        run: |
+          python -c "import pathlib; pathlib.Path('output').mkdir(exist_ok=True)"
+          slideforge build examples/demo.md -o output/demo.pptx
+          slideforge build examples/demo.json -o output/demo-json.pptx
+          slideforge build examples/gnn-talk.tex -o output/gnn-talk.pptx
+          slideforge build examples/blog-post.md -o output/blog-post.pptx
+          slideforge parse examples/demo.md -o output/ast.json
+          slideforge parse examples/gnn-talk.tex -o output/ast-tex.json

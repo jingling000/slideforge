@@ -1,0 +1,167 @@
+% SlideForge 的 LaTeX 输入示例（beamer）
+%
+%   slideforge build examples/gnn-talk.tex --style paper
+%
+% 覆盖了常用结构：section 分节页、frame 标题、列表、分栏、公式、
+% 定理环境、代码、三线表、插图与讲稿备注。
+\documentclass[11pt,aspectratio=169]{beamer}
+
+\usepackage{amsmath,amssymb,booktabs,graphicx,listings}
+\usepackage[UTF8]{ctex}
+
+\usetheme{default}
+\usecolortheme{default}
+
+\title{图神经网络的分子性质预测}
+\subtitle{小样本条件下的可迁移性研究}
+\author{李四 \and 智能计算实验室}
+\date{2026 年 12 月}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\section{研究背景}
+
+\begin{frame}{问题定义}
+  给定分子的二维或三维结构，回归溶解度、毒性、能隙等连续标签。
+
+  \begin{itemize}
+    \item \textbf{标注昂贵}：一次湿实验成本数千元，公开数据集普遍只有 $10^3$ 量级样本
+    \item \textbf{分布漂移}：训练集多为类药分子，实际候选的骨架与官能团常完全不同
+    \item \textbf{可解释性}：药化团队需要知道「哪个子结构决定了预测」
+  \end{itemize}
+
+  \begin{block}{目标}
+    不是把 MAE 再压低 0.01，而是在 20 个样本的微调预算下仍然可用。
+  \end{block}
+
+  \note{开场先讲清楚为什么“小样本”是这个课题的核心约束。}
+\end{frame}
+
+\begin{frame}{现有方法的局限}
+  \begin{table}
+    \centering
+    \caption{主流方法在 ESOL 上的对比}
+    \begin{tabular}{lcccc}
+      \toprule
+      方法 & 年份 & MAE $\downarrow$ & 参数量 & 需要 3D \\
+      \midrule
+      D-MPNN & 2019 & 0.98 & 2.1\,M & 否 \\
+      GIN + 预训练 & 2021 & 0.86 & 8.4\,M & 否 \\
+      Uni-Mol & 2023 & 0.72 & 47\,M & 是 \\
+      \textbf{本文} & 2026 & \textbf{0.63} & 6.8\,M & 否 \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+
+  大模型零样本更强，但微调成本与 3D 构象依赖让它在工业场景里难以落地。
+\end{frame}
+
+\section{方法}
+
+\begin{frame}{整体框架}
+  框架由三部分组成，共享同一个编码器：
+  \begin{enumerate}
+    \item \textbf{编码器}：$L$ 层消息传递网络，输出原子级表示
+    \item \textbf{读出层}：注意力池化，得到分子级向量 $z$
+    \item \textbf{双头输出}：回归头预测性质，投影头计算对比损失
+  \end{enumerate}
+
+  预训练阶段只用无标签分子，微调阶段冻结前 $L-2$ 层。
+\end{frame}
+
+\begin{frame}{消息传递}
+  第 $l$ 层的原子表示更新为
+  \begin{equation}
+    h_v^{(l+1)} = \phi\Big(h_v^{(l)},\ \sum_{u \in \mathcal{N}(v)} \psi\big(h_v^{(l)}, h_u^{(l)}, e_{uv}\big)\Big)
+    \label{eq:mp}
+  \end{equation}
+  其中 $e_{uv}$ 为键特征（键型、共轭、是否成环）。读出层使用注意力加权：
+  \begin{equation}
+    z = \sum_{v} \alpha_v h_v^{(L)}, \qquad
+    \alpha_v = \frac{\exp(w^\top h_v^{(L)})}{\sum_{u} \exp(w^\top h_u^{(L)})}
+    \label{eq:readout}
+  \end{equation}
+\end{frame}
+
+\begin{frame}{训练目标}
+  总损失由回归项与对比项组成，$\lambda$ 控制两者权衡：
+  \begin{align}
+    \mathcal{L} &= \mathcal{L}_{\text{reg}} + \lambda\,\mathcal{L}_{\text{ctr}} \\
+    \mathcal{L}_{\text{reg}} &= \frac{1}{N}\sum_{i=1}^{N}\big(y_i - \hat{y}_i\big)^2 \\
+    \mathcal{L}_{\text{ctr}} &= -\log\frac{\exp(\mathrm{sim}(z_i, z_i^{+})/\tau)}{\sum_{j}\exp(\mathrm{sim}(z_i, z_j)/\tau)}
+  \end{align}
+
+  \begin{theorem}[小样本误差界]
+    在表示 Lipschitz 连续的假设下，微调误差随标注样本数 $n$ 以 $\mathcal{O}(n^{-1/2})$ 收敛。
+  \end{theorem}
+\end{frame}
+
+\begin{frame}{两种读出方式的取舍}
+  \begin{columns}
+    \begin{column}{0.48\textwidth}
+      \textbf{求和池化}
+      \begin{itemize}
+        \item 参数量为零
+        \item 对分子大小敏感
+        \item 小样本下更稳
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{注意力池化}
+      \begin{itemize}
+        \item 可解释的权重
+        \item 多一个投影矩阵
+        \item 需要更多数据
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{实现要点}
+  池化层只有几行代码：
+  \begin{lstlisting}[language=Python]
+def attention_pool(h, w):
+    score = (h @ w).softmax(dim=0)
+    return (score.unsqueeze(-1) * h).sum(dim=0)
+  \end{lstlisting}
+  训练时把 $\tau$ 从 0.5 退火到 0.07，避免早期负样本过难。
+\end{frame}
+
+\section{实验}
+
+\begin{frame}{收敛曲线}
+  \begin{figure}
+    \centering
+    \includegraphics[width=0.62\textwidth]{assets/convergence.png}
+    \caption{在 ESOL 上微调的验证误差，阴影为 5 次重复的标准差。}
+    \label{fig:curve}
+  \end{figure}
+
+  如图~\ref{fig:curve} 所示，对比预训练把收敛所需步数从 1.8k 降到 0.9k。
+\end{frame}
+
+\begin{frame}{消融实验}
+  \begin{itemize}
+    \item 去掉对比项：MAE 从 0.63 升到 0.79
+    \item 去掉注意力读出：MAE 升到 0.68，但参数量减半
+    \item 把 $\lambda$ 从 0.1 调到 1.0：两者都变差
+  \end{itemize}
+
+  \begin{block}{结论}
+    对比项负责“稳”，注意力读出负责“准”，两者不冲突但优先级不同。
+  \end{block}
+\end{frame}
+
+\begin{frame}{小结}
+  \begin{itemize}
+    \item 小样本场景下，预训练目标比模型容量更重要
+    \item 20 个样本的微调预算可以做到 MAE 0.63
+    \item 下一步：把方法迁移到反应产率预测
+  \end{itemize}
+\end{frame}
+
+\end{document}
