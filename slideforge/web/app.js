@@ -151,11 +151,28 @@
     const textBottom = top + size * 1.17;
     const barH = 5.5;
     const barY = textBottom + 11;
-    const ruleOn = opts.underline === false ? false : theme.title_rule !== false;
-    const bar = ruleOn
-      ? `<div class="s-accent-bar" style="left:${px(MX)};top:${px(barY)};width:${px(69)};height:${px(barH)}"></div>`
-      : "";
-    return { html: html + bar, bottom: ruleOn ? barY + barH : textBottom };
+    const barYLong = textBottom + 0.30 * IN;
+    const ruleSpec = opts.underline === false ? false : theme.title_rule;
+    let bar = "";
+    let bottom = textBottom;
+    if (ruleSpec) {
+      const name = ruleSpec === true ? "stub" : String(ruleSpec).toLowerCase();
+      const long = name === "half" || name === "full" || name === "line" || name === "wide" || name === "half-width";
+      let bw = 69;
+      let bh = barH;
+      if (long) {
+        const rw = theme.title_rule_width != null ? theme.title_rule_width : 0.42;
+        bw = name === "full" || name === "line" || name === "wide" ? CW : rw <= 1 ? CW * rw : rw * IN;
+        bh = (theme.title_rule_thickness != null ? theme.title_rule_thickness : 0.05) * IN;
+      }
+      const ruleTop = long ? barYLong : barY;
+      const ruleColor = (theme.colors && theme.colors.title_rule) || (theme.colors && theme.colors.accent);
+      bar = `<div class="s-accent-bar" style="left:${px(MX)};top:${px(ruleTop)};width:${px(
+        bw
+      )};height:${px(bh)};background:${ruleColor}"></div>`;
+      bottom = ruleTop + bh;
+    }
+    return { html: html + bar, bottom };
   }
 
   function footerBlock(slide, theme, index, total) {

@@ -13,14 +13,14 @@ def test_default_theme_is_thesis():
     theme = get_theme()
     assert theme["colors"]["bg"] == "#FFFFFF"
     assert theme["dark"] is False
-    # the quiet look: no accent rule under titles, no rings on the cover,
-    # a label above each title, thin frame around figures
-    assert theme["title_rule"] is False
+    # the quiet look: a thin accent rule under the title (half the text width),
+    # no rings on the cover, a label above each title, thin frame around figures
+    assert theme["title_rule"] == "half"
     assert theme["decor"] is False
     assert theme["kicker"] is True
     assert theme["kicker_from_section"] is True
     assert theme["image_border"] is True
-    assert theme["title_top"] > 1.0
+    assert theme["title_top"] < 1.1  # titles sit high on the page
 
 
 def test_other_themes_keep_decorations():
@@ -151,3 +151,34 @@ def test_h2_with_real_content_is_not_a_divider():
     deck = parse_markdown(md)
     assert deck["slides"][0]["layout"] == "table"
     assert deck["slides"][1]["layout"] == "image"
+
+
+def _rule_widths(theme: dict):
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+    from slideforge.builder import CONTENT_W, build_deck  # noqa: F401
+
+    deck = parse_markdown("---\ncover: false\n---\n# 标题\n\n正文。\n")
+    prs, _ = build_deck(deck, theme)
+    slide = prs.slides[0]
+    return [
+        round(sh.width / 914400, 3)
+        for sh in slide.shapes
+        if sh.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE and sh.height / 914400 < 0.1
+    ], CONTENT_W
+
+
+def test_title_rule_geometry():
+    """``title_rule`` takes a length: stub bar, half the text width, or the full width."""
+    from slideforge.themes import get_theme
+
+    base = get_theme("thesis")
+    half, content_w = _rule_widths(dict(base, title_rule="half"))
+    assert half and abs(half[0] - content_w * 0.42) < 0.05
+
+    full, _ = _rule_widths(dict(base, title_rule="full"))
+    assert abs(full[0] - content_w) < 0.05
+
+    stub, _ = _rule_widths(dict(base, title_rule=True))
+    assert abs(stub[0] - 0.72) < 0.05
+
+    assert _rule_widths(dict(base, title_rule=False))[0] == []

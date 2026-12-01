@@ -94,7 +94,10 @@ class DeckBuilder:
         self.sizes = theme["sizes"]
         # layout knobs a theme may override (see themes.DEFAULT_THEME)
         self.title_top = float(theme.get("title_top", TOP_Y) or TOP_Y)
-        self.title_rule = bool(theme.get("title_rule", True))
+        # "stub" (short accent block) | "half" | "full" | True / False
+        self.title_rule = theme.get("title_rule", True)
+        self.rule_thickness = float(theme.get("title_rule_thickness", 0.05) or 0.05)
+        self.rule_width = float(theme.get("title_rule_width", 0.42) or 0.42)
         self.decor = bool(theme.get("decor", True))
         self.kicker_on = bool(theme.get("kicker", True))
         self.kicker_from_section = bool(theme.get("kicker_from_section", False))
@@ -233,10 +236,28 @@ class DeckBuilder:
         box, tf = add_textbox(slide, MARGIN_X, top, CONTENT_W, h + 0.06, anchor="top")
         self._fill_paragraph(tf.paragraphs[0], inlines, size=size, color=self.colors["title"], bold=True, font=self.fonts["title"], line_spacing=1.04)
         y = top + h
-        if underline:
-            add_rect(slide, MARGIN_X, y + 0.12, 0.72, 0.055, fill=self.colors["accent"])
-            return y + 0.12 + 0.055
+        rule = self._rule_geometry(underline)
+        if rule:
+            width, thickness, color = rule
+            gap = 0.30 if width > 1.2 else 0.12
+            add_rect(slide, MARGIN_X, y + gap, width, thickness, fill=color)
+            return y + gap + thickness
         return y
+
+    def _rule_geometry(self, spec) -> Optional[Tuple[float, float, str]]:
+        """Width / height / colour of the line under a title, or ``None``."""
+        if not spec:
+            return None
+        color = self.colors.get("title_rule") or self.colors["accent"]
+        name = "stub" if spec is True else str(spec).lower()
+        if name in ("stub", "accent", "true", "short"):
+            return (0.72, 0.055, color)
+        if name in ("half", "half-width"):
+            ratio = self.rule_width if 0 < self.rule_width <= 1 else self.rule_width / CONTENT_W
+            return (CONTENT_W * ratio, self.rule_thickness, color)
+        if name in ("full", "line", "wide"):
+            return (CONTENT_W, self.rule_thickness, color)
+        return None
 
     def _kicker_text(self, ast) -> str:
         """The small label above a title: explicit > current section."""

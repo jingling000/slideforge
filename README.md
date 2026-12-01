@@ -59,6 +59,7 @@ slideforge demo -o demo.md                      # 生成一份 Markdown 示例
 slideforge build demo.md                        # 得到 demo.pptx
 slideforge build examples/paper.md              # 科研报告示例（白底 + 章节标签 + 公式 + 图表）
 slideforge build examples/gnn-talk.tex          # 同一份内容的 LaTeX / beamer 版本
+slideforge build examples/blog-post.md          # 一篇没有分页的博客原文，自动拆成 10 页
 slideforge serve                                # 打开本地工作台 http://127.0.0.1:8000
 ```
 
@@ -211,6 +212,10 @@ def build_deck(source: str, theme: str = "thesis"):
 - 图多时**一页一张**：之后的图另起一页，跟随在它前面的说明文字；
 - 太宽的截图（宽高比 > 3.2，比如裁出来的一行表格、一条工具栏）会改成通栏，文字放到图下面。
 
+[`examples/blog-post.md`](examples/blog-post.md) 就是一篇照博客写的原文：28 行、7 张截图、一个 `---` 都没有。原样 `slideforge build` 出来是 10 页——每个小节一页，截图各自独占一页并带上「图 n」编号，页面写满的地方加「（续）」，不需要为它改一个字。
+
+![一篇博客原文生成的 10 页中的 4 页](docs/blog-post.png)
+
 不想要自动拆分可以关掉：
 
 ```markdown
@@ -331,15 +336,17 @@ slideforge build demo.md --accent "#FF0066" --bg "#0B1220"
 | `equation_numbers` | `true` | `false` | 独立公式右侧加 `(1)` |
 | `caption_from_alt` | `true` | `false` | 把 `![说明](x.png)` 的说明当图注 |
 | `caption_labels` | `{figure: 图, table: 表}` | 同左 | 编号前缀，英文可换成 `Figure`/`Table` |
-| `title_top` | `1.52` | `0.62` | 标题起始位置（英寸），越大留白越多 |
-| `body_gap` | `0.5` | `0.32` | 标题与正文的间距 |
-| `title_rule` | `false` | `true` | 标题下是否加一条色条 |
+| `title_top` | `0.8` | `0.62` | 标题起始位置（英寸），越小标题越靠上 |
+| `body_gap` | `0.3` | `0.32` | 标题与正文的间距 |
+| `title_rule` | `"half"` | `true` | 标题下的线：`"half"` 半宽、`"full"` 通栏、`true` 短色块、`false` 不要 |
+| `title_rule_width` | `0.42` | `0.42` | 半宽线占版心的比例（>1 时按英寸算） |
+| `title_rule_thickness` | `0.05` | `0.05` | 线的粗细（英寸） |
 | `decor` | `false` | `true` | 封面/章节页是否要装饰图形与渐变 |
 | `kicker` | `true` | `true` | 标题上方是否显示小标签 |
 | `kicker_from_section` | `true` | `false` | 没写标签时是否沿用当前章节名 |
 | `image_border` | `true` | `false` | 图片是否加一圈细边（截图浮在白底上会散） |
 
-自定义主题：写一个 JSON，只覆盖想改的部分，其余从 `thesis`（或 `-t` 指定的基础主题）继承。
+自定义主题：写一个 JSON，只覆盖想改的部分，其余从 `thesis`（或 `-t` 指定的基础主题）继承。比如想把标题线换成通栏，加一行 `"title_rule": "full"` 就够了。
 
 ```json
 {
@@ -351,7 +358,8 @@ slideforge build demo.md --accent "#FF0066" --bg "#0B1220"
     "accent": "#1D4ED8", "accent2": "#0EA5E9",
     "code_bg": "#0F172A", "table_header_bg": "#0B2545"
   },
-  "sizes": { "title": 30, "body": 19, "code": 13 }
+  "sizes": { "title": 30, "body": 19, "code": 13 },
+  "title_rule": "full", "title_rule_thickness": 0.035
 }
 ```
 
@@ -399,7 +407,7 @@ slideforge/
 │  ├─ server.py      FastAPI 工作台
 │  ├─ cli.py         命令行
 │  └─ web/           前端（原生 HTML/CSS/JS，KaTeX + highlight.js 走 CDN）
-├─ examples/         paper.md / gnn-talk.tex（同一份科研报告）/ demo.md / demo.json / 配图
+├─ examples/         paper.md / gnn-talk.tex（同一份科研报告）/ blog-post.md（博客原文）/ demo.md / demo.json / 配图
 ├─ docs/             README 用的截图（由 tools/pptx_preview.py 与浏览器截取）
 ├─ tools/            pptx_preview.py：把 pptx 近似渲染成 PNG，用于开发时肉眼验收
 └─ tests/            pytest
@@ -440,6 +448,8 @@ python tools/pptx_preview.py out.pptx -o previews       # 把产物渲染成 PNG
 **SlideForge turns Markdown, LaTeX (beamer/article), JSON or YAML into a real, editable PowerPoint deck.** It parses your document into a slide AST, then renders it twice: once to a native `.pptx` with python-pptx, once to a live browser preview. LaTeX (inline & display, matrices, cases, aligned blocks, even Chinese labels), syntax-highlighted code, tables, images and two-column layouts are all supported.
 
 Pick a look with `--style`: **`paper`** is a quiet white research layout — booktabs tables, auto-numbered figures and tables (图 1 / 表 1), equation numbers, a small section label above every title — while **`dark`** is a deep-navy deck with a gradient cover, built for tech talks. Four more themes and JSON theme files are included, plus a local FastAPI workbench where you can drag a file in and click "generate".
+
+You do not have to write for slides: `examples/blog-post.md` is a plain blog post with no page breaks and seven screenshots, and `slideforge build examples/blog-post.md` still yields a 10-slide deck (one screenshot per page, captions numbered, long sections continued on a new page).
 
 ```bash
 pip install -e ".[web]"

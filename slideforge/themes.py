@@ -74,6 +74,8 @@ DEFAULT_THEME: Dict[str, Any] = {
     "title_top": 0.62,
     "body_gap": 0.32,
     "title_rule": True,
+    "title_rule_width": 0.42,
+    "title_rule_thickness": 0.05,
     "decor": True,
     "kicker": True,
     "kicker_from_section": False,
@@ -126,6 +128,7 @@ BUILTIN_THEMES: Dict[str, Dict[str, Any]] = {
             "muted": "#9AA0A6",
             "accent": "#2F6FED",
             "accent2": "#6D9BF5",
+            "title_rule": "#1E40AF",
             "on_accent": "#FFFFFF",
             "border": "#E6E6E6",
             "code_bg": "#F7F8FA",
@@ -157,9 +160,11 @@ BUILTIN_THEMES: Dict[str, Dict[str, Any]] = {
             "code": 11.5,
             "quote": 25,
         },
-        title_top=1.52,
-        body_gap=0.5,
-        title_rule=False,
+        title_top=0.80,
+        body_gap=0.30,
+        title_rule="half",
+        title_rule_width=0.42,
+        title_rule_thickness=0.05,
         decor=False,
         kicker=True,
         kicker_from_section=True,
@@ -429,6 +434,8 @@ def derive(theme: Dict[str, Any]) -> Dict[str, Any]:
     t.setdefault("title_top", 0.62)
     t.setdefault("body_gap", 0.32)
     t.setdefault("title_rule", True)
+    t.setdefault("title_rule_width", 0.42)
+    t.setdefault("title_rule_thickness", 0.05)
     t.setdefault("decor", True)
     t.setdefault("kicker", True)
     t.setdefault("kicker_from_section", False)

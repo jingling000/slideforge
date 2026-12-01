@@ -306,13 +306,21 @@ class Renderer:
                 continue
             buf += ch
             if font.getlength(buf) > max_w:
+                # PowerPoint breaks at spaces and, failing that, right after a
+                # hyphen or slash (``citation-`` / ``count``); only break inside
+                # a word when neither exists.
                 cut = buf.rfind(" ")
                 if cut > 0:
                     yield buf[:cut]
                     buf = buf[cut + 1 :]
                 else:
-                    yield buf[:-1]
-                    buf = buf[-1]
+                    hyphen = max(buf.rfind("-"), buf.rfind("/"))
+                    if hyphen > 2 and len(buf) - hyphen < 24 and font.getlength(buf[: hyphen + 1]) <= max_w:
+                        yield buf[: hyphen + 1]
+                        buf = buf[hyphen + 1 :]
+                    else:
+                        yield buf[:-1]
+                        buf = buf[-1]
                 yield None
         if buf:
             yield buf

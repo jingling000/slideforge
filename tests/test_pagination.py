@@ -130,3 +130,16 @@ def test_webp_images_are_converted(tmp_path):
     prs, warnings = build_deck(deck, get_theme("thesis"), base_dir=str(tmp_path))
     assert not [w for w in warnings if "无法嵌入" in w]
     assert any(sh.shape_type == 13 for sh in prs.slides[0].shapes)
+
+
+def test_repo_blog_post_example_builds_clean():
+    """examples/blog-post.md is a real blog post — keep it buildable and intact."""
+    root = Path(__file__).resolve().parents[1] / "examples"
+    deck = parse_markdown((root / "blog-post.md").read_text(encoding="utf-8"))
+    assert len(deck["slides"]) == 10
+
+    prs, warnings = build_deck(deck, get_theme("thesis"), base_dir=str(root))
+    assert warnings == []
+    pictures = [sh for s in prs.slides for sh in s.shapes if sh.shape_type == 13]
+    assert len(pictures) == 7
+    assert all(sum(sh.shape_type == 13 for sh in s.shapes) <= 1 for s in prs.slides)
