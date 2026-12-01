@@ -52,6 +52,8 @@ pip install -e ".[web]"      # 只要命令行可以去掉 [web]
 
 需要 Python 3.9+。首次渲染公式会加载 matplotlib，大约 1–2 秒，之后有磁盘缓存。
 
+不想碰命令行？下载 [Releases](https://github.com/jingling000/slideforge/releases) 里的免安装版本，或者双击仓库里的 `start.bat` / `start.command`——后者会自己建虚拟环境、装依赖、打开浏览器。
+
 ## 快速开始
 
 ```bash
@@ -70,6 +72,26 @@ from slideforge import render
 
 render(open("demo.md", encoding="utf-8").read(), "demo.pptx", filename="demo.md", theme="thesis")
 ```
+
+## 不写代码也能用（图形界面）
+
+工作台就是一个网页界面：左边拖进文件（也可以直接粘贴内容），右边实时预览，顶部点风格，右上角「生成 PPTX」下载。**不会 Python 也能用**，三种打开方式挑一种：
+
+| 方式 | 适合谁 | 需要装什么 |
+| --- | --- | --- |
+| 双击 `start.bat`（Windows）、`start.command`（macOS）、`start.sh`（Linux） | 手上有这份源码 | 只需要装一次 Python 3.9+，脚本会自己建环境、装依赖、开浏览器 |
+| 下载 [Releases](https://github.com/jingling000/slideforge/releases) 里的 `SlideForge-windows-x64.exe` / `SlideForge-macos-arm64` | 只想用，不想碰命令行 | 什么都不用装，双击即用（单文件，首次打开稍慢几秒） |
+| `slideforge serve` | 开发者 | `pip install -e ".[web]"` |
+
+界面里能做的事：
+
+- 四个输入标签页：**Markdown / LaTeX / JSON·YAML**，粘一段 `\documentclass…` 进去会自动按 LaTeX 解析；
+- 把 `.md` 和它的 `assets/` 一起拖进来（子目录会保留），找不到图时会在提示条里告诉你；
+- 两张风格卡「论文白 / 夜幕深色」一点就换，实时预览按 16:9 画，**页数和导出完全一致**；
+- 右上角「生成 PPTX」直接下载，页数写在按钮旁边；缺图、公式降级这类警告显示在底部；
+- 「示例」按钮可以一键载入 demo，先看效果再动手。
+
+关掉那个终端窗口（或 `Ctrl+C`）就退出，不会常驻后台。
 
 ## Markdown 怎么写
 
@@ -408,6 +430,8 @@ slideforge/
 │  ├─ cli.py         命令行
 │  └─ web/           前端（原生 HTML/CSS/JS，KaTeX + highlight.js 走 CDN）
 ├─ examples/         paper.md / gnn-talk.tex（同一份科研报告）/ blog-post.md（博客原文）/ demo.md / demo.json / 配图
+├─ packaging/        PyInstaller 入口与 spec（打单文件免安装版）
+├─ launch.py         start.bat / start.command 调用的引导脚本
 ├─ docs/             README 用的截图（由 tools/pptx_preview.py 与浏览器截取）
 ├─ tools/            pptx_preview.py：把 pptx 近似渲染成 PNG，用于开发时肉眼验收
 └─ tests/            pytest
@@ -450,6 +474,8 @@ python tools/pptx_preview.py out.pptx -o previews       # 把产物渲染成 PNG
 Pick a look with `--style`: **`paper`** is a quiet white research layout — booktabs tables, auto-numbered figures and tables (图 1 / 表 1), equation numbers, a small section label above every title — while **`dark`** is a deep-navy deck with a gradient cover, built for tech talks. Four more themes and JSON theme files are included, plus a local FastAPI workbench where you can drag a file in and click "generate".
 
 You do not have to write for slides: `examples/blog-post.md` is a plain blog post with no page breaks and seven screenshots, and `slideforge build examples/blog-post.md` still yields a 10-slide deck (one screenshot per page, captions numbered, long sections continued on a new page).
+
+No Python needed if you grab the standalone build from Releases (Windows / macOS / Linux), or just double-click `start.bat` (`start.command` on macOS): it bootstraps a venv, installs the extras and opens the workbench in your browser.
 
 ```bash
 pip install -e ".[web]"

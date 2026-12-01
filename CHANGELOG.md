@@ -22,6 +22,8 @@
   - 没有 `---` 的文档按标题分页，`###` 也单独成页，父级 `##` 变成标题上方的小标签；
   - 一页一张图，截图跟随它前面的说明文字；超宽截图（宽高比 > 3.2）改为通栏、文字置于图下；
   - `paginate: false` 关闭自动拆分，`split: h2` 只在 `##` 处分页。
+- **开箱即用的图形界面**：`start.bat`（Windows）/ `start.command`（macOS）/ `start.sh`（Linux）双击运行，自动建虚拟环境、装依赖并打开工作台，不用记命令。
+- **免安装版本**：`packaging/` 提供 PyInstaller 入口与 spec，`.github/workflows/release.yml` 在打 tag 时构建 Windows / macOS / Linux 单文件程序并挂到 Release，使用者双击即用、无需 Python。
 - **真实稿件示例** `examples/blog-post.md`：一篇按博客写的 Zotero 插件教程（无 `---`、7 张截图），原样构建得到 10 页，作为「不是幻灯片也能用」的回归样本。
 
 ### 变更
