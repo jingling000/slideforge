@@ -1,0 +1,925 @@
+"""Turn Markdown / JSON / YAML into a slide deck AST.
+
+The AST is plain JSON-able dicts so that the very same structure can be
+rendered by the Python ``.pptx`` builder *and* by the browser preview.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from markdown_it import MarkdownIt
+
+from .utils import plain_text
+
+LAYOUTS = (
+    "cover",
+    "section",
+    "bullets",
+    "code",
+    "table",
+    "image",
+    "image-right",
+    "quote",
+    "math",
+    "columns",
+    "end",
+)
+
+_PH_RE = re.compile(r"@@SF([ib])(\d+)@@")
+_INLINE_MATH_RE = re.compile(r"(?<!\\)\$(?!\s)((?:\\.|[^$\\])+?)(?<!\s)\$")
+_SLIDE_SPLIT_RE = re.compile(r"^\s*(?:---+|\*\*\*+|___+)\s*$")
+_DIRECTIVE_RE = re.compile(r"<!--\s*([a-zA-Z_-]+)\s*:\s*(.*?)\s*-->", re.S)
+_COL_RE = re.compile(r"<!--\s*col\s*-->", re.I)
+
+
+class ParseError(ValueError):
+    """Raised when input cannot be understood as a deck."""
+
+
+# ---------------------------------------------------------------------------
+# math extraction
+# ---------------------------------------------------------------------------
+
+
+def extract_math(text: str) -> Tuple[str, List[Dict[str, Any]]]:
+    """Replace ``$..$`` / ``$$..$$`` with placeholders, collecting the LaTeX."""
+    store: List[Dict[str, Any]] = []
+    out: List[str] = []
+    in_fence = False
+    fence_char = ""
+    pending: Optional[List[str]] = None
+
+    for raw in text.split("\n"):
+        stripped = raw.strip()
+
+        if in_fence:
+            out.append(raw)
+            if stripped.startswith(fence_char * 3):
+                in_fence = False
+            continue
+
+        if pending is not None:
+            idx = raw.find("$$")
+            if idx >= 0:
+                pending.append(raw[:idx])
+                store.append({"tex": "\n".join(pending).strip(), "display": True})
+                out.append("@@SFb%d@@" % (len(store) - 1))
+                rest = raw[idx + 2 :]
+                if rest.strip():
+                    out.append(rest)
+                pending = None
+            else:
+                pending.append(raw)
+            continue
+
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = True
+            fence_char = stripped[0]
+            out.append(raw)
+            continue
+
+        single = re.match(r"^\s*\$\$(.+?)\$\$\s*$", raw)
+        if single:
+            store.append({"tex": single.group(1).strip(), "display": True})
+            out.append("@@SFb%d@@" % (len(store) - 1))
+            continue
+
+        if stripped.startswith("$$"):
+            pending = [raw[raw.find("$$") + 2 :]]
+            continue
+
+        out.append(_extract_inline_math(raw, store))
+
+    if pending:
+        store.append({"tex": "\n".join(pending).strip(), "display": True})
+        out.append("@@SFb%d@@" % (len(store) - 1))
+
+    return "\n".join(out), store
+
+
+def _extract_inline_math(line: str, store: List[Dict[str, Any]]) -> str:
+    if "$" not in line:
+        return line
+
+    def repl(m: "re.Match[str]") -> str:
+        store.append({"tex": m.group(1).strip(), "display": False})
+        return "@@SFi%d@@" % (len(store) - 1)
+
+    return _INLINE_MATH_RE.sub(repl, line)
+
+
+# ---------------------------------------------------------------------------
+# front matter / slide splitting
+# ---------------------------------------------------------------------------
+
+
+def split_frontmatter(text: str) -> Tuple[Dict[str, Any], str]:
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if not lines or lines[0].strip() != "---":
+        return {}, text
+    for i in range(1, len(lines)):
+        if lines[i].strip() in ("---", "..."):
+            raw = "\n".join(lines[1:i])
+            body = "\n".join(lines[i + 1 :])
+            return _parse_frontmatter(raw), body
+    return {}, text
+
+
+def _parse_frontmatter(raw: str) -> Dict[str, Any]:
+    try:
+        import yaml
+
+        data = yaml.safe_load(raw)
+        if isinstance(data, dict):
+            return {str(k): v for k, v in data.items()}
+        if data is None:
+            return {}
+    except Exception:
+        pass
+    meta: Dict[str, Any] = {}
+    for line in raw.split("\n"):
+        if ":" in line and not line.strip().startswith("#"):
+            k, _, v = line.partition(":")
+            meta[k.strip()] = v.strip().strip('"').strip("'")
+    return meta
+
+
+def split_slides(body: str) -> List[str]:
+    """Split on top-level ``---`` rules, ignoring fenced code blocks."""
+    chunks: List[List[str]] = [[]]
+    in_fence = False
+    fence_char = ""
+    for line in body.split("\n"):
+        stripped = line.strip()
+        if in_fence:
+            chunks[-1].append(line)
+            if stripped.startswith(fence_char * 3):
+                in_fence = False
+            continue
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = True
+            fence_char = stripped[0]
+            chunks[-1].append(line)
+            continue
+        if _SLIDE_SPLIT_RE.match(line):
+            chunks.append([])
+            continue
+        chunks[-1].append(line)
+    out = ["\n".join(c).strip() for c in chunks]
+    return [c for c in out if c]
+
+
+def split_by_headings(body: str) -> List[str]:
+    """Fallback splitter: start a new slide at every level-2 heading."""
+    chunks: List[List[str]] = []
+    in_fence = False
+    fence_char = ""
+    for line in body.split("\n"):
+        stripped = line.strip()
+        if in_fence:
+            if chunks:
+                chunks[-1].append(line)
+            if stripped.startswith(fence_char * 3):
+                in_fence = False
+            continue
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = True
+            fence_char = stripped[0]
+            if chunks:
+                chunks[-1].append(line)
+            continue
+        if re.match(r"^##\s+\S", line) and chunks:
+            chunks.append([line])
+            continue
+        if not chunks:
+            chunks.append([line])
+        else:
+            chunks[-1].append(line)
+    out = ["\n".join(c).strip() for c in chunks]
+    return [c for c in out if c]
+
+
+# ---------------------------------------------------------------------------
+# markdown -> blocks
+# ---------------------------------------------------------------------------
+
+
+class _BlockParser:
+    def __init__(self, md: MarkdownIt, store: List[Dict[str, Any]]):
+        self.md = md
+        self.store = store
+
+    # -- inline -----------------------------------------------------------
+    def inline(self, text: str) -> List[Dict[str, Any]]:
+        prepared = _extract_inline_math(str(text), self.store)
+        tokens = self.md.parseInline(prepared)
+        for tok in tokens:
+            if tok.type == "inline":
+                return self._inlines(tok)
+        return [{"type": "text", "text": str(text)}] if text else []
+
+    def _inlines(self, tok) -> List[Dict[str, Any]]:
+        res: List[Dict[str, Any]] = []
+        bold = italic = strike = code = 0
+        link: Optional[str] = None
+
+        for child in tok.children or []:
+            ty = child.type
+            if ty == "text":
+                res.extend(
+                    self._text_segments(
+                        child.content,
+                        bold=bold > 0,
+                        italic=italic > 0,
+                        strike=strike > 0,
+                        code=code > 0,
+                        link=link,
+                    )
+                )
+            elif ty == "strong_open":
+                bold += 1
+            elif ty == "strong_close":
+                bold = max(0, bold - 1)
+            elif ty == "em_open":
+                italic += 1
+            elif ty == "em_close":
+                italic = max(0, italic - 1)
+            elif ty == "s_open":
+                strike += 1
+            elif ty == "s_close":
+                strike = max(0, strike - 1)
+            elif ty == "code_inline":
+                res.append({"type": "text", "text": child.content, "code": True})
+            elif ty == "link_open":
+                link = child.attrGet("href")
+                if link and not link.startswith(("http://", "https://", "mailto:")):
+                    link = None
+            elif ty == "link_close":
+                link = None
+            elif ty == "image":
+                res.append(
+                    {
+                        "type": "image",
+                        "src": child.attrGet("src") or "",
+                        "alt": plain_text([{"type": "text", "text": child.content or ""}]),
+                    }
+                )
+            elif ty in ("softbreak", "hardbreak"):
+                res.append({"type": "text", "text": "\n" if ty == "hardbreak" else " "})
+            elif ty == "math":
+                res.append({"type": "math", "tex": getattr(child, "content", ""), "display": False})
+        return _merge_runs(res)
+
+    def _text_segments(self, text: str, **style: Any) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        pos = 0
+        for m in _PH_RE.finditer(text):
+            if m.start() > pos:
+                seg = {"type": "text", "text": text[pos : m.start()], **{k: v for k, v in style.items() if v}}
+                out.append(seg)
+            idx = int(m.group(2))
+            item = self.store[idx] if idx < len(self.store) else {"tex": "", "display": False}
+            out.append({"type": "math", "tex": item["tex"], "display": item["display"]})
+            pos = m.end()
+        if pos < len(text):
+            seg = {"type": "text", "text": text[pos:], **{k: v for k, v in style.items() if v}}
+            out.append(seg)
+        return out
+
+    # -- block ------------------------------------------------------------
+    def parse_chunk(self, chunk: str) -> Dict[str, Any]:
+        """Return ``{"title": inlines|None, "subtitle": ..., "blocks": [...]}``."""
+        tokens = self.md.parse(chunk)
+        title: Optional[List[Dict[str, Any]]] = None
+        subtitle: Optional[List[Dict[str, Any]]] = None
+        heading_seen = 0
+        blocks: List[Dict[str, Any]] = []
+        i, n = 0, len(tokens)
+
+        while i < n:
+            tok = tokens[i]
+            ty = tok.type
+
+            if ty == "heading_open":
+                level = int(tok.tag[1]) if len(tok.tag) > 1 else 1
+                content = self._inlines(tokens[i + 1]) if i + 1 < n else []
+                i += 3
+                if content:
+                    if title is None:
+                        title = content
+                    elif subtitle is None and not blocks:
+                        subtitle = content
+                    else:
+                        blocks.append({"type": "subhead", "level": level, "inlines": content})
+                    heading_seen += 1
+                continue
+
+            if ty == "paragraph_open":
+                content = self._inlines(tokens[i + 1]) if i + 1 < n else []
+                i += 3
+                if not content:
+                    continue
+                if len(content) == 1 and content[0]["type"] == "math" and content[0].get("display"):
+                    blocks.append({"type": "math", "tex": content[0]["tex"]})
+                elif all(seg["type"] == "image" for seg in content):
+                    for seg in content:
+                        blocks.append({"type": "image", "src": seg["src"], "alt": seg.get("alt", "")})
+                else:
+                    imgs = [seg for seg in content if seg["type"] == "image"]
+                    if imgs:
+                        rest = [seg for seg in content if seg["type"] != "image"]
+                        if rest and plain_text(rest).strip():
+                            blocks.append({"type": "paragraph", "inlines": rest})
+                        for seg in imgs:
+                            blocks.append({"type": "image", "src": seg["src"], "alt": seg.get("alt", "")})
+                    else:
+                        blocks.append({"type": "paragraph", "inlines": content})
+                continue
+
+            if ty in ("fence", "code_block"):
+                info = (getattr(tok, "info", "") or "").strip()
+                lang = info.split()[0] if info else "text"
+                blocks.append(
+                    {
+                        "type": "code",
+                        "lang": lang or "text",
+                        "code": (tok.content or "").rstrip("\n"),
+                        "caption": info.split(None, 1)[1].strip() if len(info.split(None, 1)) > 1 else "",
+                    }
+                )
+                i += 1
+                continue
+
+            if ty == "table_open":
+                header, rows, cur = [], [], None
+                in_head = False
+                i += 1
+                while i < n and tokens[i].type != "table_close":
+                    tt = tokens[i].type
+                    if tt == "thead_open":
+                        in_head = True
+                    elif tt == "thead_close":
+                        in_head = False
+                    elif tt == "tr_open":
+                        cur = []
+                    elif tt == "tr_close":
+                        if cur is not None:
+                            (header if in_head or not header else rows).append(cur)
+                        cur = None
+                    elif tt in ("th_open", "td_open"):
+                        cell: List[Dict[str, Any]] = []
+                        if i + 1 < n and tokens[i + 1].type == "inline":
+                            cell = self._inlines(tokens[i + 1])
+                            i += 1
+                        if cur is not None:
+                            cur.append(cell)
+                    i += 1
+                i += 1
+                blocks.append({"type": "table", "header": (header[0] if header else []), "rows": rows})
+                continue
+
+            if ty in ("bullet_list_open", "ordered_list_open"):
+                items, i = self._parse_list(tokens, i)
+                blocks.append({"type": "bullets", "ordered": ty == "ordered_list_open", "items": items})
+                continue
+
+            if ty == "blockquote_open":
+                i += 1
+                parts: List[Dict[str, Any]] = []
+                while i < n and tokens[i].type != "blockquote_close":
+                    if tokens[i].type == "inline":
+                        parts.extend(self._inlines(tokens[i]))
+                    i += 1
+                i += 1
+                blocks.append({"type": "quote", "inlines": parts})
+                continue
+
+            if ty == "hr":
+                blocks.append({"type": "divider"})
+                i += 1
+                continue
+
+            if ty == "html_block":
+                raw = tok.content or ""
+                if _COL_RE.search(raw):
+                    blocks.append({"type": "column-break"})
+                i += 1
+                continue
+
+            i += 1
+
+        return {"title": title, "subtitle": subtitle, "blocks": blocks}
+
+    def _parse_list(self, tokens, i: int):
+        items: List[Dict[str, Any]] = []
+        stack: List[Dict[str, Any]] = []
+        i += 1  # consume the opening list token
+        depth = 0
+        n = len(tokens)
+        while i < n:
+            ty = tokens[i].type
+            if ty in ("bullet_list_open", "ordered_list_open"):
+                depth += 1
+                i += 1
+                continue
+            if ty in ("bullet_list_close", "ordered_list_close"):
+                depth -= 1
+                i += 1
+                if depth < 0:
+                    break
+                continue
+            if ty == "list_item_open":
+                node = {"inlines": [], "level": depth, "children": []}
+                items.append(node)
+                stack.append(node)
+                i += 1
+                continue
+            if ty == "list_item_close":
+                if stack:
+                    stack.pop()
+                i += 1
+                continue
+            if ty == "inline":
+                if stack:
+                    current = stack[-1]
+                    if current["inlines"]:
+                        current["children"].append({"type": "paragraph", "inlines": self._inlines(tokens[i])})
+                    else:
+                        current["inlines"] = self._inlines(tokens[i])
+                i += 1
+                continue
+            if ty in ("fence", "code_block"):
+                if stack:
+                    info = (getattr(tokens[i], "info", "") or "").strip()
+                    stack[-1]["children"].append(
+                        {
+                            "type": "code",
+                            "lang": (info.split()[0] if info else "text"),
+                            "code": (tokens[i].content or "").rstrip("\n"),
+                        }
+                    )
+                i += 1
+                continue
+            i += 1
+        return items, i
+
+
+def _merge_runs(runs: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for run in runs:
+        if (
+            out
+            and run.get("type") == "text"
+            and out[-1].get("type") == "text"
+            and {k: v for k, v in run.items() if k != "text"} == {k: v for k, v in out[-1].items() if k != "text"}
+        ):
+            out[-1] = {**out[-1], "text": out[-1].get("text", "") + run.get("text", "")}
+        else:
+            out.append(run)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# layout inference
+# ---------------------------------------------------------------------------
+
+
+def _infer_layout(slide: Dict[str, Any]) -> str:
+    if slide.get("layout"):
+        return slide["layout"]
+    blocks = slide.get("blocks", [])
+    kinds = [b["type"] for b in blocks]
+    if "column-break" in kinds:
+        return "columns"
+    if not kinds:
+        return "section" if slide.get("title") else "section"
+    if kinds == ["code"]:
+        return "code"
+    if kinds == ["table"]:
+        return "table"
+    if kinds == ["math"]:
+        return "math"
+    if kinds == ["quote"]:
+        return "quote"
+    if set(kinds) == {"image"}:
+        return "image"
+    if "image" in kinds and set(kinds) <= {"image", "paragraph", "bullets", "subhead"}:
+        return "image-right" if len(blocks) > 1 else "image"
+    if "code" in kinds and set(kinds) <= {"code", "paragraph"}:
+        return "code"
+    if "table" in kinds and set(kinds) <= {"table", "paragraph", "subhead"}:
+        return "table"
+    return "bullets"
+
+
+# ---------------------------------------------------------------------------
+# markdown entry points
+# ---------------------------------------------------------------------------
+
+
+def _make_md() -> MarkdownIt:
+    try:
+        md = MarkdownIt("gfm-like", {"html": True, "linkify": False, "typographer": False})
+    except Exception:  # pragma: no cover - older markdown-it-py
+        md = MarkdownIt("commonmark", {"html": True})
+        md.enable("table")
+        md.enable("strikethrough")
+    md.enable("table")
+    return md
+
+
+def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
+    meta, body = split_frontmatter(text)
+    body, store = extract_math(body)
+
+    chunks = split_slides(body)
+    if len(chunks) <= 1 and len(re.findall(r"^##\s+\S", body, re.M)) >= 2 and not opts.get("no_heading_split"):
+        chunks = split_by_headings(body)
+
+    md = _make_md()
+    bp = _BlockParser(md, store)
+    warnings: List[str] = []
+    slides: List[Dict[str, Any]] = []
+
+    for idx, chunk in enumerate(chunks):
+        layout = None
+        notes = ""
+        bg = None
+        clean_lines: List[str] = []
+        for line in chunk.split("\n"):
+            m = _DIRECTIVE_RE.search(line)
+            if m:
+                key = m.group(1).lower()
+                value = m.group(2).strip()
+                if key == "layout":
+                    layout = value.lower()
+                    if layout not in LAYOUTS:
+                        warnings.append(f"未知布局 `{value}`，已忽略")
+                        layout = None
+                elif key in ("notes", "note"):
+                    notes = value
+                elif key == "bg":
+                    bg = value
+                elif key == "col":
+                    clean_lines.append("<!-- col -->")
+                continue
+            clean_lines.append(line)
+
+        parsed = bp.parse_chunk("\n".join(clean_lines))
+        slide = {
+            "index": len(slides) + 1,
+            "layout": layout,
+            "title": parsed["title"],
+            "subtitle": parsed["subtitle"],
+            "blocks": parsed["blocks"],
+            "notes": notes,
+            "bg": bg,
+        }
+        slides.append(slide)
+
+    deck = _finalize(meta, slides, warnings, opts)
+    return deck
+
+
+def _finalize(
+    meta: Dict[str, Any], slides: List[Dict[str, Any]], warnings: List[str], opts: Dict[str, Any]
+) -> Dict[str, Any]:
+    for slide in slides:
+        slide["layout"] = _infer_layout(slide)
+        slide["title_text"] = plain_text(slide.get("title") or [])
+        slide["subtitle_text"] = plain_text(slide.get("subtitle") or [])
+
+    # cover
+    has_cover = any(s["layout"] == "cover" for s in slides)
+    auto_cover = meta.get("cover", True) not in (False, "false", "no", 0)
+    if auto_cover and not has_cover and (meta.get("title") or meta.get("author")):
+        cover = {
+            "index": 0,
+            "layout": "cover",
+            "title": [{"type": "text", "text": str(meta.get("title", ""))}],
+            "title_text": str(meta.get("title", "")),
+            "subtitle": [{"type": "text", "text": str(meta.get("subtitle", ""))}]
+            if meta.get("subtitle")
+            else None,
+            "subtitle_text": str(meta.get("subtitle", "") or ""),
+            "blocks": [],
+            "notes": "",
+        }
+        slides.insert(0, cover)
+    elif not has_cover and slides and slides[0]["layout"] != "section":
+        # a lone leading title becomes the cover
+        first = slides[0]
+        if first["layout"] == "bullets" and len(first["blocks"]) == 0 and first.get("title"):
+            first["layout"] = "cover"
+
+    for i, slide in enumerate(slides, start=1):
+        slide["index"] = i
+        if slide["layout"] == "cover":
+            slide.setdefault("author", meta.get("author"))
+            slide.setdefault("date", meta.get("date"))
+
+    deck = {
+        "meta": {
+            "title": str(meta.get("title", "") or ""),
+            "subtitle": str(meta.get("subtitle", "") or ""),
+            "author": str(meta.get("author", "") or ""),
+            "date": str(meta.get("date", "") or ""),
+            "footer": str(meta.get("footer", "") or ""),
+            "theme": str(meta.get("theme", "") or ""),
+            "lang": str(meta.get("lang", "") or ""),
+        },
+        "slides": slides,
+        "warnings": warnings,
+        "source": opts.get("source", "markdown"),
+    }
+    return deck
+
+
+# ---------------------------------------------------------------------------
+# JSON / YAML entry points
+# ---------------------------------------------------------------------------
+
+
+def _as_inlines(bp: _BlockParser, value: Any) -> List[Dict[str, Any]]:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        out: List[Dict[str, Any]] = []
+        for item in value:
+            out.extend(_as_inlines(bp, item))
+        return out
+    if isinstance(value, dict):
+        if value.get("type"):
+            return [value]
+        if "text" in value and "tex" in value:
+            return [{"type": "math", "tex": str(value["tex"]), "display": False}]
+        return bp.inline(str(value.get("text", "")))
+    return bp.inline(str(value))
+
+
+def _json_slide_to_ast(bp: _BlockParser, obj: Dict[str, Any], index: int) -> Dict[str, Any]:
+    slide: Dict[str, Any] = {
+        "index": index,
+        "layout": (str(obj.get("layout") or "").lower() or None),
+        "title": _as_inlines(bp, obj.get("title")),
+        "subtitle": _as_inlines(bp, obj.get("subtitle")),
+        "notes": str(obj.get("notes") or obj.get("speakerNotes") or ""),
+        "bg": obj.get("bg"),
+        "blocks": [],
+    }
+    if obj.get("author"):
+        slide["author"] = str(obj["author"])
+    if obj.get("date"):
+        slide["date"] = str(obj["date"])
+
+    blocks: List[Dict[str, Any]] = []
+
+    def add_bullets(value: Any, ordered: bool = False) -> None:
+        if value is None:
+            return
+        items = []
+        for raw in value if isinstance(value, list) else [value]:
+            if isinstance(raw, dict):
+                items.append(
+                    {
+                        "inlines": _as_inlines(bp, raw.get("text") or raw.get("title") or ""),
+                        "level": int(raw.get("level", 0) or 0),
+                        "children": [],
+                    }
+                )
+            else:
+                items.append({"inlines": bp.inline(str(raw)), "level": 0, "children": []})
+        if items:
+            blocks.append({"type": "bullets", "ordered": ordered, "items": items})
+
+    if obj.get("paragraph") or obj.get("text"):
+        blocks.append({"type": "paragraph", "inlines": _as_inlines(bp, obj.get("paragraph") or obj.get("text"))})
+
+    add_bullets(obj.get("bullets"), ordered=False)
+    add_bullets(obj.get("steps"), ordered=True)
+
+    code = obj.get("code")
+    if code is not None:
+        if isinstance(code, dict):
+            blocks.append(
+                {
+                    "type": "code",
+                    "lang": str(code.get("lang") or "text"),
+                    "code": str(code.get("code") or code.get("content") or "").rstrip("\n"),
+                    "caption": str(code.get("caption") or ""),
+                }
+            )
+        else:
+            blocks.append({"type": "code", "lang": "text", "code": str(code).rstrip("\n"), "caption": ""})
+
+    table = obj.get("table")
+    if isinstance(table, dict):
+        header = [_as_inlines(bp, c) for c in (table.get("header") or table.get("columns") or [])]
+        rows = [[_as_inlines(bp, c) for c in row] for row in (table.get("rows") or [])]
+        blocks.append({"type": "table", "header": header, "rows": rows})
+    elif isinstance(table, list) and table:
+        rows = [[_as_inlines(bp, c) for c in row] for row in table]
+        header = rows[0] if obj.get("tableHeader", True) else []
+        blocks.append({"type": "table", "header": header, "rows": rows[1:] if header else rows})
+
+    image = obj.get("image")
+    if isinstance(image, dict):
+        blocks.append(
+            {
+                "type": "image",
+                "src": str(image.get("src") or image.get("path") or ""),
+                "alt": str(image.get("alt") or ""),
+                "caption": str(image.get("caption") or ""),
+            }
+        )
+    elif image:
+        blocks.append({"type": "image", "src": str(image), "alt": "", "caption": str(obj.get("caption") or "")})
+
+    if obj.get("math"):
+        blocks.append({"type": "math", "tex": str(obj["math"]), "caption": str(obj.get("caption") or "")})
+
+    if obj.get("quote"):
+        blocks.append({"type": "quote", "inlines": _as_inlines(bp, obj["quote"]), "cite": str(obj.get("cite") or "")})
+
+    if obj.get("columns"):
+        cols = obj["columns"]
+        if isinstance(cols, list):
+            for ci, col in enumerate(cols):
+                if ci:
+                    blocks.append({"type": "column-break"})
+                for raw in col if isinstance(col, list) else [col]:
+                    if isinstance(raw, dict):
+                        sub = _json_slide_to_ast(bp, raw, index)
+                        blocks.extend(sub["blocks"])
+                    else:
+                        blocks.append({"type": "paragraph", "inlines": bp.inline(str(raw))})
+
+    for extra in obj.get("blocks") or obj.get("content") or []:
+        if isinstance(extra, dict):
+            sub = _json_slide_to_ast(bp, extra, index)
+            blocks.extend(sub["blocks"])
+        elif isinstance(extra, str):
+            blocks.append({"type": "paragraph", "inlines": bp.inline(extra)})
+
+    slide["blocks"] = blocks
+    return slide
+
+
+def parse_json(text: str, **opts: Any) -> Dict[str, Any]:
+    data = json.loads(text)
+    return deck_from_data(data, **opts)
+
+
+def parse_yaml(text: str, **opts: Any) -> Dict[str, Any]:
+    import yaml
+
+    data = yaml.safe_load(text)
+    return deck_from_data(data, **opts)
+
+
+def deck_from_data(data: Any, **opts: Any) -> Dict[str, Any]:
+    md = _make_md()
+    bp = _BlockParser(md, [])
+
+    if isinstance(data, list):
+        meta: Dict[str, Any] = {}
+        raw_slides = data
+    elif isinstance(data, dict):
+        meta = dict(data.get("meta") or {})
+        for key in ("title", "subtitle", "author", "date", "theme", "footer", "lang", "cover"):
+            if key in data and key not in meta:
+                meta[key] = data[key]
+        raw_slides = data.get("slides") or data.get("pages") or []
+    else:
+        raise ParseError("JSON 顶层需要是数组或包含 slides 的对象")
+
+    if not isinstance(raw_slides, list) or not raw_slides:
+        raise ParseError("没有找到任何幻灯片（slides 为空）")
+
+    slides: List[Dict[str, Any]] = []
+    for i, obj in enumerate(raw_slides, start=1):
+        if isinstance(obj, str):
+            obj = {"title": obj}
+        if not isinstance(obj, dict):
+            raise ParseError(f"第 {i} 张幻灯片不是对象")
+        slides.append(_json_slide_to_ast(bp, obj, i))
+
+    meta.setdefault("cover", True)
+    deck = _finalize(meta, slides, [], {**opts, "source": "json"})
+    return deck
+
+
+def parse_any(text: str, filename: str = "", **opts: Any) -> Dict[str, Any]:
+    ext = Path(filename or "").suffix.lower()
+    if ext in (".json",):
+        return parse_json(text, **opts)
+    if ext in (".yaml", ".yml"):
+        return parse_yaml(text, **opts)
+    return parse_markdown(text, **opts)
+
+
+def demo_markdown() -> str:
+    return DECK_SAMPLE
+
+
+DECK_SAMPLE = """---
+title: 从 Markdown 到幻灯片
+subtitle: SlideForge 使用示例
+author: Your Name
+date: 2026
+theme: midnight
+footer: SlideForge · Markdown to PPTX
+---
+
+# 为什么用 Markdown 写 PPT
+
+- **一次编写，多种输出**：预览、PPTX 都由同一份 AST 生成
+- 版本管理友好：`git diff` 能看懂你的排版改动
+- 公式、代码、表格都使用熟悉的语法
+
+---
+
+# 公式：行内与独立块
+
+行内公式写起来像这样 $E = mc^2$，混在中文里也不会破坏排版。
+
+$$
+\\frac{\\partial L}{\\partial \\theta} = \\frac{1}{N}\\sum_{i=1}^{N} \\nabla_\\theta \\ell(x_i, y_i; \\theta)
+$$
+
+矩阵也可以：
+
+$$
+A = \\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}, \\quad
+\\det(A) = ad - bc
+$$
+
+---
+
+# 代码块
+
+```python
+def build_deck(source: str, theme: str = "midnight"):
+    \"\"\"解析 Markdown 并生成 pptx。\"\"\"
+    deck = parse_markdown(source)
+    return render(deck, theme=theme)
+```
+
+---
+
+# 表格
+
+| 输入格式 | 支持情况 | 备注 |
+| --- | --- | --- |
+| Markdown | ✅ | 支持 frontmatter、公式、代码 |
+| JSON | ✅ | 结构化、适合程序生成 |
+| YAML | ✅ | 手写更舒服 |
+
+---
+
+# 两栏布局
+
+左边可以是文字：
+
+- 项目背景
+- 关键假设
+
+<!-- col -->
+
+右边可以是公式：
+
+$$
+\\min_{w} \\|Xw - y\\|_2^2 + \\lambda \\|w\\|_1
+$$
+
+---
+
+<!-- layout: end -->
+
+# 开始使用
+
+`pip install slideforge`
+
+谢谢你看到这里。
+"""
+
+
+__all__ = [
+    "LAYOUTS",
+    "ParseError",
+    "parse_markdown",
+    "parse_json",
+    "parse_yaml",
+    "parse_any",
+    "deck_from_data",
+    "extract_math",
+    "split_slides",
+    "split_frontmatter",
+    "DECK_SAMPLE",
+    "demo_markdown",
+]

@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "slideforge"
+version = "0.1.0"
+description = "把 Markdown / JSON / YAML 变成漂亮的 PPTX，支持 LaTeX 公式、代码高亮、表格与实时预览"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "SlideForge contributors" }]
+keywords = ["markdown", "pptx", "powerpoint", "slides", "latex", "presentation"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: End Users/Desktop",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Office/Business :: Office Suites",
+  "Topic :: Text Processing :: Markup",
+]
+dependencies = [
+  "python-pptx>=0.6.23",
+  "matplotlib>=3.6",
+  "markdown-it-py>=2.2",
+  "PyYAML>=6.0",
+  "Pillow>=9.0",
+]
+
+[project.optional-dependencies]
+web = ["fastapi>=0.110", "uvicorn[standard]>=0.27", "python-multipart>=0.0.9"]
+dev = ["pytest>=7.4", "ruff>=0.3"]
+
+[project.urls]
+Homepage = "https://github.com/your-name/slideforge"
+Issues = "https://github.com/your-name/slideforge/issues"
+
+[project.scripts]
+slideforge = "slideforge.cli:main"
+
+[tool.setuptools]
+packages = ["slideforge"]
+
+[tool.setuptools.package-data]
+slideforge = ["web/*.html", "web/*.css", "web/*.js"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]

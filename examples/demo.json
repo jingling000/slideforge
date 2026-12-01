@@ -1,0 +1,75 @@
+{
+  "meta": {
+    "title": "季度业务复盘",
+    "subtitle": "2026 Q3 · 增长与效率",
+    "author": "增长团队",
+    "date": "2026-10",
+    "theme": "ocean",
+    "footer": "Q3 Review · Internal"
+  },
+  "slides": [
+    {
+      "layout": "section",
+      "title": "关键结论",
+      "subtitle": "三件事决定了这个季度"
+    },
+    {
+      "layout": "bullets",
+      "title": "三件事决定了这个季度",
+      "bullets": [
+        { "text": "**获客成本下降 18%**：素材生产从 5 天压缩到 1 天", "level": 0 },
+        { "text": "新渠道贡献 27% 的新增激活", "level": 1 },
+        { "text": "留存没有同步改善，**次月留存仍在 34%**", "level": 0 },
+        { "text": "付费转化受限于引导流程，见第 4 页", "level": 0 }
+      ],
+      "notes": "开场先给结论，再展开数据。"
+    },
+    {
+      "layout": "code",
+      "title": "指标口径",
+      "text": "所有漏斗指标统一按自然周聚合，剔除测试账号：",
+      "code": {
+        "lang": "sql",
+        "caption": "指标口径 v2.3",
+        "code": "SELECT week, channel,\n       COUNT(DISTINCT user_id) AS activations,\n       SUM(revenue) / COUNT(DISTINCT user_id) AS arpu\nFROM events\nWHERE is_test = false AND week >= '2026-07-01'\nGROUP BY 1, 2\nORDER BY 1"
+      }
+    },
+    {
+      "layout": "table",
+      "title": "分渠道表现",
+      "table": {
+        "header": ["渠道", "新增激活", "CAC", "次月留存"],
+        "rows": [
+          ["自然搜索", "12,480", "¥18.4", "41%"],
+          ["内容投放", "9,120", "¥24.7", "36%"],
+          ["应用商店", "6,730", "¥31.2", "29%"],
+          ["老客推荐", "4,210", "¥6.9", "52%"]
+        ]
+      }
+    },
+    {
+      "layout": "math",
+      "title": "LTV / CAC 的边界条件",
+      "math": "\\frac{\\text{LTV}}{\\text{CAC}} = \\frac{\\text{ARPU} \\times \\text{毛利率} \\times \\frac{1}{\\text{流失率}}}{\\text{CAC}} \\ge 3",
+      "caption": "低于 3 倍的渠道需要重新评估投放策略"
+    },
+    {
+      "layout": "columns",
+      "title": "下一步",
+      "columns": [
+        [
+          "**Q4 重点**",
+          { "bullets": ["把引导流程从 5 步压到 3 步", "补齐 3 个渠道的归因埋点"] }
+        ],
+        [
+          { "bullets": ["建立留存看板，按 cohort 拆分", "CAC 高于 ¥30 的渠道暂停放量"] }
+        ]
+      ]
+    },
+    {
+      "layout": "end",
+      "title": "讨论",
+      "text": "问题与建议请直接提到群里，我们会整理成 Q4 的排期。"
+    }
+  ]
+}

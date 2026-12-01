@@ -1,0 +1,320 @@
+# SlideForge
+
+**把 Markdown / JSON 变成一份能直接讲、也能直接改的 PPTX。**
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.9%2B-3776ab.svg)](pyproject.toml)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](#参与贡献)
+
+写 Markdown，导出 PowerPoint。公式、代码、表格、图片、分栏都由同一份内容生成，**生成的 pptx 里每一段文字都是可编辑的文本框**，不是一张张截图。
+
+![SlideForge 生成的幻灯片](docs/preview.png)
+
+---
+
+## 为什么做这个
+
+用 Markdown 写讲义、周报、论文答辩稿很舒服，但交出去的东西通常还是 `.pptx`。现成方案大多只给一份 HTML 网页（要联网、要演示环境），或者把整页渲染成图片贴进 PPT（没法改字、不能换字体）。
+
+SlideForge 的思路是：
+
+1. **一份内容，两条渲染路径**：Markdown/JSON → 中间 AST → ① python-pptx 生成原生 PPTX ② 浏览器实时预览；
+2. **排版交给程序**：标题层级、行距、留白、字号自适应、溢出收缩都由渲染器算，不用手动对齐；
+3. **公式真的能看**：LaTeX 由 matplotlib mathtext 渲染成透明 PNG（装了 TeX 会自动切到 `latex + dvipng`），矩阵、`cases`、多行对齐都能画。
+
+## 特性
+
+- **输入**：Markdown（含 YAML frontmatter）、JSON、YAML
+- **输出**：16:9 `.pptx`，文字可编辑，支持备注（演讲者视图可直接看到）
+- **公式**：行内 `$...$`、独立 `$$...$$`；矩阵 `pmatrix/bmatrix/vmatrix`、`cases`、`aligned` 多行；公式里可以写中文（`\text{毛利率}`）
+- **代码**：自带轻量高亮（Python / JS / TS / Java / Go / Rust / C / C++ / SQL / Bash / JSON / YAML），不依赖 Pygments
+- **表格**：表头配色、斑马纹、按内容自动分配列宽
+- **版式**：封面、章节页、要点、代码、表格、图片、图文左右、引用、公式、两栏、结束页
+- **主题**：5 套内置主题 + 自定义主题 JSON（颜色、字体、字号全覆盖）
+- **自适应**：内容少时自动放大字号并垂直居中，内容多时逐级收缩，极端情况下压缩排版并给出警告
+- **两种用法**：命令行 `slideforge build`，或本地 Web 工作台（拖拽上传 → 实时预览 → 一键下载）
+
+![Web 工作台](docs/workbench.png)
+
+---
+
+## 安装
+
+```bash
+git clone https://github.com/your-name/slideforge.git
+cd slideforge
+pip install -e ".[web]"      # 只要命令行可以去掉 [web]
+```
+
+需要 Python 3.9+。首次渲染公式会加载 matplotlib，大约 1–2 秒，之后有磁盘缓存。
+
+## 快速开始
+
+```bash
+slideforge demo -o demo.md          # 生成一份示例
+slideforge build demo.md            # 得到 demo.pptx
+slideforge serve                    # 打开本地工作台 http://127.0.0.1:8000
+```
+
+也可以在 Python 里用：
+
+```python
+from slideforge import render
+
+render(open("demo.md", encoding="utf-8").read(), "demo.pptx", filename="demo.md", theme="midnight")
+```
+
+## Markdown 怎么写
+
+### 文件结构
+
+```markdown
+---
+title: 检索增强生成（RAG）
+subtitle: 从检索到生成的工程实践
+author: 张三 · 算法团队
+date: 2026 年 12 月
+theme: midnight          # 换成 paper / academic / ocean / forest
+footer: RAG 技术分享      # 页脚文字，不填则用 author
+cover: true              # 是否自动生成封面页（默认 true）
+---
+
+# 第一页标题
+
+正文……
+
+---
+
+# 第二页标题
+
+- 要点一
+- 要点二
+```
+
+- `---` 是**分页符**（写在代码块里不会被误判）；
+- 一页里的第一个 `#`/`##`/`###` 标题会被当作本页标题，更深的标题变成小标题；
+- 如果整篇没有 `---`，但有 ≥2 个 `##`，会自动按 `##` 分页。
+
+### 指定版式
+
+在页内任意位置写注释即可覆盖自动推断：
+
+```markdown
+<!-- layout: code -->
+<!-- layout: section -->
+<!-- layout: two-column -->   <!-- 也可写 columns -->
+```
+
+完整清单：`cover` `section` `bullets` `code` `table` `image` `image-right` `quote` `math` `columns` `end`。
+
+不写也可以，渲染器会根据内容猜：只有代码块 → `code`，只有表格 → `table`，只有一张图 → `image`，图片+文字 → `image-right`，其余按要点流式排版。
+
+### 分栏、备注、背景
+
+```markdown
+# 两栏布局
+
+左边的内容（要点、段落都行）
+
+<!-- col -->
+
+$$
+\min_{w}\ \|Xw-y\|_2^2 + \lambda\|w\|_1
+$$
+
+<!-- notes: 这一段放进 PPT 的演讲者备注里 -->
+<!-- bg: #0B1220 -->
+```
+
+### 公式
+
+```markdown
+行内：损失函数 $L(\theta) = -\sum_i \log p(y_i|x_i)$ 越小越好。
+
+$$
+\begin{aligned}
+\nabla_\theta L &= \frac{1}{N}\sum_{i=1}^{N}\nabla_\theta \ell(x_i,y_i;\theta) \\
+\theta &\leftarrow \theta - \eta \nabla_\theta L
+\end{aligned}
+$$
+
+$$
+A=\begin{pmatrix} a & b \\ c & d \end{pmatrix},\quad
+f(x)=\begin{cases} x^2 & x>0 \\ -x & x\le 0 \end{cases}
+$$
+```
+
+- 默认用 **matplotlib mathtext**（无需装 TeX，覆盖绝大多数常用语法）；
+- 检测到本机有 `latex` + `dvipng` 时自动改用真 LaTeX（`--math-engine latex` 可强制）；
+- `\text{中文}` 会自动切到中文字体渲染，做了常见宏的等价替换（`\le`→`\leq`、`\dfrac`→`\frac`、`\mathbb{R}`→`\mathbf{R}` 等）。
+
+### 代码
+
+````markdown
+```python
+def build_deck(source: str, theme: str = "midnight"):
+    deck = parse_markdown(source)
+    return render(deck, theme=theme)
+```
+````
+
+### 表格
+
+```markdown
+| 输入格式 | 支持情况 | 备注 |
+| --- | --- | --- |
+| Markdown | ✅ | 支持 frontmatter、公式、代码 |
+| JSON | ✅ | 结构化，适合程序生成 |
+```
+
+### 图片
+
+```markdown
+![不同方案的召回率对比](assets/benchmark.png)
+```
+
+- 相对路径按**源文件所在目录**解析；也可以写 `https://…`（可用 `SLIDEFORGE_ALLOW_REMOTE=0` 关闭）或 `data:image/...`；
+- 在 Web 工作台里把图片和 `.md` 一起拖进去即可：上传会保留子目录（`assets/benchmark.png` 还是原来的位置），整目录拖进来丢了上层目录时，也会按文件名自动补到对应路径；
+- 找不到图片时会插入一个占位框并给出警告，不会报错退出；导出完成时工作台会把第一条警告显示在提示条里。
+
+---
+
+## JSON / YAML 输入
+
+适合「用脚本批量生成 PPT」的场景：
+
+```json
+{
+  "meta": { "title": "季度业务复盘", "author": "增长团队", "theme": "ocean" },
+  "slides": [
+    { "layout": "section", "title": "关键结论" },
+    {
+      "layout": "bullets",
+      "title": "三件事",
+      "bullets": ["获客成本下降 18%", { "text": "留存未同步改善", "level": 1 }],
+      "notes": "开场先给结论"
+    },
+    { "layout": "code", "title": "口径", "code": { "lang": "sql", "code": "SELECT 1" } },
+    { "layout": "table", "title": "分渠道", "table": { "header": ["渠道"], "rows": [["自然搜索"]] } },
+    { "layout": "math", "title": "LTV/CAC", "math": "\\frac{LTV}{CAC} \\ge 3" },
+    { "layout": "columns", "title": "下一步", "columns": [["左侧"], [{ "bullets": ["右侧"] }]] }
+  ]
+}
+```
+
+每页支持的简写字段：`title`、`subtitle`、`paragraph`/`text`、`bullets`、`steps`（有序）、`code`、`table`、`image`、`math`、`quote`、`columns`、`blocks`/`content`（数组，按顺序追加）、`notes`、`bg`。字符串里的 `**加粗**`、`$公式$` 一样生效。YAML 用同样的结构即可（`slideforge build deck.yaml`）。
+
+## 主题
+
+```bash
+slideforge themes          # 列出内置主题
+slideforge build demo.md -t academic
+slideforge build demo.md --accent "#FF0066" --bg "#0B1220"
+```
+
+自定义主题：写一个 JSON，只覆盖想改的部分，其余从 `midnight`（或 `-t` 指定的基础主题）继承。
+
+```json
+{
+  "name": "brand",
+  "label": "公司蓝",
+  "fonts": { "title": "Segoe UI", "body": "Segoe UI", "ea": "Microsoft YaHei", "mono": "Consolas" },
+  "colors": {
+    "bg": "#FFFFFF", "title": "#0B2545", "text": "#33415C",
+    "accent": "#1D4ED8", "accent2": "#0EA5E9",
+    "code_bg": "#0F172A", "table_header_bg": "#0B2545"
+  },
+  "sizes": { "title": 30, "body": 19, "code": 13 }
+}
+```
+
+```bash
+slideforge build demo.md -t my-theme.json
+```
+
+## 命令行
+
+| 命令 | 说明 |
+| --- | --- |
+| `slideforge build <file> [-o out.pptx] [-t 主题] [--accent #hex] [--bg #hex] [--footer 文本] [--no-page-numbers] [--math-engine auto\|mathtext\|latex]` | 生成 pptx |
+| `slideforge parse <file> [-o ast.json]` | 只解析，输出中间 AST，方便调试或二次开发 |
+| `slideforge serve [--host] [--port] [--no-open]` | 启动本地 Web 工作台 |
+| `slideforge themes` | 列出内置主题 |
+| `slideforge demo [-o demo.md]` | 导出示例 Markdown |
+
+也可用 `python -m slideforge …`。
+
+### HTTP 接口
+
+工作台本身是 FastAPI 应用，也可以直接调：
+
+- `POST /api/preview` → `{content, filename, theme}` 返回 AST + 主题（用于实时预览）
+- `POST /api/convert` → multipart（`files` 可多个、`content`、`filename`、`theme`）返回 `.pptx`；
+  响应头里 `X-Slide-Count` 是页数、`X-Warnings` 是 URL 编码的警告（缺图、公式降级等），
+  文件名同时给 ASCII 兜底和 RFC 5987 编码，中文名不会乱码
+- `GET /api/themes`、`GET /api/sample`、`GET /api/health`，`/api/docs` 是自动生成的 Swagger
+
+## 项目结构
+
+```
+slideforge/
+├─ slideforge/
+│  ├─ parser.py      Markdown/JSON → 幻灯片 AST（分页、frontmatter、公式占位、版式推断）
+│  ├─ builder.py     AST → pptx（11 种版式、自适应排版、页脚页码）
+│  ├─ pptx_kit.py    python-pptx 的补丁层（项目符号、边框、圆角、渐变、图片适配）
+│  ├─ mathrender.py  LaTeX → 透明 PNG（mathtext / latex，矩阵与多行合成）
+│  ├─ metrics.py     用真实字体文件量文字宽度，估算换行与高度
+│  ├─ highlight.py   轻量语法高亮
+│  ├─ assets.py      图片解析（本地/远程/data URI/占位图）
+│  ├─ themes.py      内置主题与主题合并
+│  ├─ server.py      FastAPI 工作台
+│  ├─ cli.py         命令行
+│  └─ web/           前端（原生 HTML/CSS/JS，KaTeX + highlight.js 走 CDN）
+├─ examples/         demo.md / demo.json / 配图
+├─ tools/            pptx_preview.py：把 pptx 近似渲染成 PNG，用于开发时肉眼验收
+└─ tests/            pytest
+```
+
+## 已知限制
+
+- **字体**：pptx 只记录字体名，渲染效果取决于打开它的机器。内置主题用 Segoe UI / Georgia + 微软雅黑，跨平台会做替换；想完全一致就把字体换成两端都装了的。
+- **公式**：mathtext 不支持 `\begin{array}`、`\overbrace` 等少数写法，会退化成本文渲染并在控制台提示；装了 TeX 后走 `latex` 引擎就没这个问题。公式在 pptx 里是图片，不可编辑（这是 OMML 之外的通病）。
+- **emoji**：会随系统字体渲染，部分环境是黑白或方框。
+- **自动排版是估算**：程序用真实字体度量换行，但 PowerPoint 的断行/字距不可能 100% 复刻。文字量特别大的页面建议手动拆页——`slideforge build` 会提示「内容偏多」。
+- **远程图片**：默认允许下载（12 MB 上限、12 秒超时）。如果要把它部署成公网服务，请设置 `SLIDEFORGE_ALLOW_REMOTE=0`，避免 SSRF。
+
+## 参与贡献
+
+欢迎 issue 和 PR。本地开发：
+
+```bash
+python -m venv .venv && source .venv/Scripts/activate   # Windows: .venv\Scripts\activate
+pip install -e ".[web,dev]"
+pytest -q
+python tools/pptx_preview.py out.pptx -o previews       # 把产物渲染成 PNG 检查版面
+```
+
+约定：新增版式请在 `parser.LAYOUTS`、`builder._layout_*` 和前端 `renderSlide` 三处同步；改动了缓存格式请递增 `mathrender._CACHE_VERSION`。
+
+## Roadmap
+
+- [ ] 图表语法（从表格数据直接生成柱状/折线图）
+- [ ] 单页内更细的排版指令（对齐、局部字号）
+- [ ] `--watch` 模式与模板（母版）支持
+- [ ] 导出 PDF / 长图
+
+## English
+
+**SlideForge turns Markdown, JSON or YAML into a real, editable PowerPoint deck.** It parses your document into a slide AST, then renders it twice: once to a native `.pptx` with python-pptx, once to a live browser preview. LaTeX (inline & display, matrices, cases, aligned blocks, even Chinese labels), syntax-highlighted code, tables, images and two-column layouts are all supported. Five built-in themes, JSON themes for your own brand, and a local FastAPI workbench where you can drag a file in and click "generate".
+
+```bash
+pip install -e ".[web]"
+slideforge demo -o demo.md && slideforge build demo.md   # -> demo.pptx
+slideforge serve                                          # workbench on :8000
+```
+
+MIT licensed. Contributions welcome.
+
+## License
+
+[MIT](LICENSE)
