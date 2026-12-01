@@ -2,11 +2,11 @@
 
 **把 Markdown 或 LaTeX 变成可编辑的 PPTX。**
 
-写一份 `.md`——标题、要点、代码、公式、表格、截图——SlideForge 把它排成 16:9 的 PowerPoint：每段文字都是文本框（不是截图），公式、代码高亮、三线表、图注编号都排好，打开就能讲，也能继续改。
+写一份 `.md`——标题、要点、代码、公式、表格、截图——SlideForge 把它排成可修改的 16:9  PowerPoint。
 
 ![论文白与夜幕深色两种风格](docs/preview.png)
 
-## 用（不需要 Python）
+## 快捷安装方法
 
 1. **下载**：打开 [Releases](https://github.com/jingling000/slideforge/releases)，选对应系统的文件
    —— Windows `SlideForge-windows-x64.exe`，macOS `SlideForge-macos-arm64`，Linux `SlideForge-linux-x64`。
@@ -16,7 +16,7 @@
 
 不用装 Python，不用联网装依赖，关掉窗口就退出。
 
-## 或者用命令行
+## 或使用命令行安装
 
 ```bash
 pip install -e ".[web]"                 # 需要 Python 3.9+
@@ -25,6 +25,8 @@ slideforge build 稿件.md --style dark    # 夜幕深色，适合技术分享
 ```
 
 ## 稿子怎么写
+
+示例模板（无需严格按照该格式）：
 
 ```markdown
 ---
