@@ -122,4 +122,4 @@ $$
 
 # 谢谢
 
-代码与示例：`github.com/your-name/slideforge`
+代码与示例：`github.com/jingling000/slideforge`

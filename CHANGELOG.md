@@ -1,0 +1,43 @@
+# Changelog
+
+本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
+
+## [0.2.0] - 2026-12-01
+
+### 新增
+
+- **LaTeX 输入**：`slideforge build talk.tex`，或在工作台把 `.tex` 拖进去。
+  - beamer：一个 `frame` 一页，`\section` 单独成章节页；article：`section` / `subsection` 各成一页，过长自动拆「（续）」页。
+  - 覆盖 `itemize` / `enumerate` / `description`（含嵌套）、`tabular` / `tabularx` / `longtable`、`figure` + `\includegraphics`、`equation` / `align`、`lstlisting` / `minted` / `verbatim`、`theorem` 家族、`columns` / `block`、`\note` 备注、`\input` / `\include` 递归展开。
+  - 行内宏：`\textbf` `\emph` `\texttt` `\href` `\cite` `\ref` `\eqref`；`\pause`、`\only<2>{…}`、`\item<1->` 展开为静态内容。
+  - 内容嗅探：即使文件是 `.md`，只要含 `\documentclass` / `\begin{frame}` 也按 LaTeX 解析。
+  - 无法还原的部分（TikZ / pgfplots、PDF 插图、未知环境）给出警告而不是静默失败，警告同时出现在 CLI、工作台和 `X-Warnings` 响应头。
+- **两套风格预设**：`--style paper`（论文白）与 `--style dark`（夜幕深色），CLI、HTTP API、工作台共用同一份 `STYLE_PRESETS`。
+- **「论文白 Thesis」主题**：白底、克制的深灰正文、章节小标签、细分割线，作为默认主题。
+- **三线表（booktabs）**：表格改为无填充、头尾粗线，数字列自动右对齐，表注置于表上方。
+- **图表与公式编号**：图片、表格、公式自动编号（图 1 / 表 1 / (1)），`\ref`、`\eqref` 会自动对上；已有编号不会重复加。
+- **代码图注**：`lstlisting` 的 `caption=` 与 `<!-- caption: … -->` 指令都会变成代码块下方的小注。
+- **工作台**：新增 LaTeX 标签页、风格卡片、`?mode=tex` 深链。
+
+### 修复
+
+- 代码块后面的文字此前会被排到代码上方，现在按 before / after 分段。
+- 行内公式所在行宽偏紧，PowerPoint 会二次换行导致缩进错位；现在留出余量。
+- 表格实际高度超出预留高度时，表格会压到页脚 / 与上方段落重叠。
+- 单公式页被误判为「内容偏多」。
+
+## [0.1.0] - 2026-12-01
+
+### 新增
+
+- Markdown（含 YAML frontmatter）、JSON、YAML 输入，输出 16:9 可编辑 `.pptx`。
+- 11 种版式：封面、章节页、要点、代码、表格、图片、图文左右、引用、公式、两栏、结束页。
+- 公式：matplotlib mathtext 渲染为透明 PNG（装了 TeX 自动切 `latex + dvipng`），支持矩阵、`cases`、`aligned` 多行与中文标签。
+- 代码：自带轻量语法高亮，覆盖 Python / JS / TS / Java / Go / Rust / C / C++ / SQL / Bash / JSON / YAML。
+- 自适应排版：内容少时放大并垂直居中，内容多时逐级收缩，极端情况压缩并给出「内容偏多」警告。
+- 本地 Web 工作台（FastAPI + 原生 JS）：拖拽上传、实时预览、一键下载。
+- 六个内置主题 + 自定义主题 JSON，CLI 与 HTTP API 共用。
+- 89 项测试，GitHub Actions 在 Ubuntu / Windows × Python 3.9 / 3.12 上跑通。
+
+[0.2.0]: https://github.com/jingling000/slideforge/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/jingling000/slideforge/releases/tag/v0.1.0

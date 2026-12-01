@@ -1,0 +1,49 @@
+name: Bug 报告
+description: 导出的 PPTX 版面不对、命令报错、预览异常
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请先搜一下已有 issue，并尽量提供**能复现问题的最小输入**——一段 Markdown 或 `.tex` 片段通常就够了，不需要整份稿子。
+  - type: textarea
+    id: input
+    attributes:
+      label: 最小可复现输入
+      description: 触发问题的 Markdown / LaTeX 片段，或 JSON、主题 JSON
+      render: markdown
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: 复现方式
+      placeholder: slideforge build demo.md --style paper
+    validations:
+      required: true
+  - type: dropdown
+    id: style
+    attributes:
+      label: 使用的风格 / 主题
+      options:
+        - paper（论文白，默认）
+        - dark（夜幕深色）
+        - 其他内置主题
+        - 自定义主题 JSON
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望 vs 实际
+      description: 期望长什么样、实际长什么样；版面问题请附截图
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 版本与环境
+      description: slideforge 版本、Python 版本、操作系统、是否装了 TeX
+      placeholder: 0.2.0 / Python 3.12 / Windows 11 / 无 TeX
+    validations:
+      required: true

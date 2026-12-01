@@ -2,9 +2,10 @@
 
 **把 Markdown / LaTeX / JSON 变成一份能直接讲、也能直接改的 PPTX。**
 
+[![CI](https://github.com/jingling000/slideforge/actions/workflows/ci.yml/badge.svg)](https://github.com/jingling000/slideforge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.9%2B-3776ab.svg)](pyproject.toml)
-[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](#参与贡献)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 写 Markdown 或丢进一份 `.tex`，导出 PowerPoint。公式、代码、表格、图片、分栏都由同一份内容生成，**生成的 pptx 里每一段文字都是可编辑的文本框**，不是一张张截图。
 
@@ -43,7 +44,7 @@ SlideForge 的思路是：
 ## 安装
 
 ```bash
-git clone https://github.com/your-name/slideforge.git
+git clone https://github.com/jingling000/slideforge.git
 cd slideforge
 pip install -e ".[web]"      # 只要命令行可以去掉 [web]
 ```
@@ -378,6 +379,7 @@ slideforge/
 │  ├─ cli.py         命令行
 │  └─ web/           前端（原生 HTML/CSS/JS，KaTeX + highlight.js 走 CDN）
 ├─ examples/         paper.md / gnn-talk.tex（同一份科研报告）/ demo.md / demo.json / 配图
+├─ docs/             README 用的截图（由 tools/pptx_preview.py 与浏览器截取）
 ├─ tools/            pptx_preview.py：把 pptx 近似渲染成 PNG，用于开发时肉眼验收
 └─ tests/            pytest
 ```
@@ -393,16 +395,16 @@ slideforge/
 
 ## 参与贡献
 
-欢迎 issue 和 PR。本地开发：
+欢迎 issue 和 PR。报 bug 请附上能复现问题的最小输入——一段 Markdown 或 `.tex` 就够了，不需要整份稿子。开发环境、目录约定和 PR 自检清单见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ```bash
-python -m venv .venv && source .venv/Scripts/activate   # Windows: .venv\Scripts\activate
+python -m venv .venv && source .venv/bin/activate       # Windows: .venv\Scripts\activate
 pip install -e ".[web,dev]"
 pytest -q
 python tools/pptx_preview.py out.pptx -o previews       # 把产物渲染成 PNG 检查版面
 ```
 
-约定：新增版式请在 `parser.LAYOUTS`、`builder._layout_*` 和前端 `renderSlide` 三处同步；改动了缓存格式请递增 `mathrender._CACHE_VERSION`。
+约定：新增版式请在 `parser.LAYOUTS`、`builder._layout_*` 和前端 `renderSlide` 三处同步；改动了缓存格式请递增 `mathrender._CACHE_VERSION`。版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## Roadmap
 
