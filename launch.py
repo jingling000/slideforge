@@ -76,16 +76,24 @@ def _bootstrap() -> int:
         # editable while working on the source, plain when run from a downloaded zip
         editable = (ROOT / ".git").exists()
         _say("正在准备依赖（首次约 1–3 分钟，取决于网速）…")
-        if subprocess.run([python, "-m", "pip", "install", "--upgrade", "pip", "-q"]).returncode != 0:
+        pip_cmd = [python, "-m", "pip", "install", "--upgrade", "pip", "-q"]
+        if subprocess.run(pip_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
             return _fail("升级 pip 失败，请检查网络或代理设置。")
-        cmd = [python, "-m", "pip", "install", "-q"]
-        cmd += ["-e", ".[web]"] if editable else [".[web]"]
-        if subprocess.run(cmd, cwd=str(ROOT)).returncode != 0:
+        install_cmd = [python, "-m", "pip", "install"]
+        install_cmd += ["-e", ".[web]"] if editable else [".[web]"]
+        # pip and the build backend are noisy: keep a log, show it only on failure
+        log_path = VENV / "install.log"
+        with log_path.open("wb") as log:
+            code = subprocess.run(install_cmd, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT).returncode
+        if code != 0:
+            tail = log_path.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-15:]
+            print("\n".join(tail))
             return _fail(
-                "安装依赖失败，请检查网络连接后重试。\n"
+                "安装依赖失败，请检查网络连接后重试（完整日志见 .venv/install.log）。\n"
                 "如果公司网络需要代理，可以先设置 HTTPS_PROXY 再运行。"
             )
         STAMP.write_text("ok", encoding="utf-8")
+        _say("依赖安装完成。")
 
     _say("环境就绪，正在打开工作台。浏览器没自动弹出就手动访问下面这个地址。")
     _say("用法：拖进 .md / .tex / .json → 选风格 → 生成 PPTX。关闭本窗口即退出。\n")
