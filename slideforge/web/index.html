@@ -61,16 +61,16 @@
         </div>
 
         <div class="dropzone" id="dropzone">
-          <input type="file" id="fileInput" accept=".md,.markdown,.txt,.tex,.latex,.ltx,.json,.yaml,.yml,image/*" multiple hidden />
+          <input type="file" id="fileInput" accept=".md,.markdown,.txt,.tex,.latex,.ltx,.json,.yaml,.yml,.docx,image/*" multiple hidden />
           <div class="dz-inner">
             <strong>拖拽文件到此处</strong>
-            <span>支持 .md / .tex / .json，可同时拖入图片素材</span>
+            <span>支持 .md / .tex / .docx / .json，可同时拖入图片素材</span>
             <button class="btn tiny" id="pickBtn" type="button">选择文件</button>
           </div>
         </div>
 
         <div class="editor-body">
-          <textarea id="editor" spellcheck="false" placeholder="在这里粘贴 Markdown / LaTeX…"></textarea>
+          <textarea id="editor" spellcheck="false" placeholder="在这里粘贴 Markdown / LaTeX，或拖入一个 .docx…"></textarea>
         </div>
 
         <div class="pane-foot">

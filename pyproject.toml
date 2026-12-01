@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "slideforge"
-version = "0.2.0"
-description = "把 Markdown / LaTeX / JSON / YAML 变成漂亮的 PPTX，支持 LaTeX 公式、代码高亮、表格与实时预览"
+version = "0.3.0"
+description = "把 Markdown / LaTeX / Word 变成可编辑 PPTX 的工具（公式、代码、表格、图表，带图形界面）"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"

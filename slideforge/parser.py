@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -37,6 +36,10 @@ _INLINE_MATH_RE = re.compile(r"(?<!\\)\$(?!\s)((?:\\.|[^$\\])+?)(?<!\s)\$")
 _SLIDE_SPLIT_RE = re.compile(r"^\s*(?:---+|\*\*\*+|___+)\s*$")
 _DIRECTIVE_RE = re.compile(r"<!--\s*([a-zA-Z_-]+)\s*:\s*(.*?)\s*-->", re.S)
 _COL_RE = re.compile(r"<!--\s*col\s*-->", re.I)
+
+# Word files are imported through slideforge.docx; everything else is text
+DOCX_EXT = (".docx",)
+LEGACY_DOC_EXT = (".doc",)
 
 
 class ParseError(ValueError):
@@ -689,6 +692,9 @@ def _paginate_blocks(blocks: Sequence[Dict[str, Any]]) -> List[List[Dict[str, An
 
 
 def _cont_title(title: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Title of a page that continues the previous one ("" when there was none)."""
+    if not plain_text(title).strip():
+        return [dict(seg) for seg in title]
     suffix = "（续）" if _CJK_RE.search(plain_text(title)) else " (cont.)"
     return [dict(seg) for seg in title] + [{"type": "text", "text": suffix}]
 
@@ -831,7 +837,7 @@ def _finalize(
     # cover
     has_cover = any(s["layout"] == "cover" for s in slides)
     auto_cover = meta.get("cover", True) not in (False, "false", "no", 0)
-    if auto_cover and not has_cover and (meta.get("title") or meta.get("author")):
+    if auto_cover and not has_cover and meta.get("title"):
         cover = {
             "index": 0,
             "layout": "cover",
@@ -1068,8 +1074,39 @@ def looks_like_latex(text: str) -> bool:
     return bool(_LATEX_HINT_RE.search(head))
 
 
+def parse_docx(path: str, **opts: Any) -> Dict[str, Any]:
+    """Parse a Word file by importing it as Markdown first."""
+    from .docx import docx_to_markdown
+
+    raw = Path(path).read_bytes()
+    try:
+        markdown, imported = docx_to_markdown(raw, image_mode="data")
+    except ValueError as exc:
+        raise ParseError(str(exc)) from exc
+    keep = bool(opts.pop("keep_markdown", False))
+    opts.setdefault("source", "docx")
+    deck = parse_markdown(markdown, **opts)
+    deck["source"] = "docx"
+    deck["warnings"] = list(imported) + list(deck.get("warnings") or [])
+    if keep:
+        deck["meta"]["imported_markdown"] = markdown  # what the Word file turned into
+    return deck
+
+
+def parse_file(path: str, **opts: Any) -> Dict[str, Any]:
+    """Parse whatever the user pointed at: text formats or a Word file."""
+    p = Path(path)
+    if not p.exists():
+        raise ParseError(f"找不到文件：{path}")
+    if p.suffix.lower() in DOCX_EXT:
+        return parse_docx(str(p), **opts)
+    return parse_any(p.read_text(encoding="utf-8-sig"), str(p), **opts)
+
+
 def parse_any(text: str, filename: str = "", **opts: Any) -> Dict[str, Any]:
     ext = Path(filename or "").suffix.lower()
+    if ext in DOCX_EXT:
+        raise ParseError("Word 文件请用 parse_file() 或直接交给命令行构建")
     if ext in (".json",):
         return parse_json(text, **opts)
     if ext in (".yaml", ".yml"):
@@ -1151,6 +1188,7 @@ def build_deck(source: str, theme: str = "thesis"):
 | 输入格式 | 支持情况 | 备注 |
 | --- | --- | --- |
 | Markdown | ✅ | 支持 frontmatter、公式、代码 |
+| Word .docx | ✅ | 标题分层、图片、表格、题注 |
 | JSON | ✅ | 结构化、适合程序生成 |
 | YAML | ✅ | 手写更舒服 |
 

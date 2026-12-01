@@ -28,7 +28,7 @@
 
 ### 功能一览
 
-- **输入**：Markdown（含 YAML frontmatter）、LaTeX（beamer / article）、JSON、YAML
+- **输入**：Markdown（含 YAML frontmatter）、LaTeX（beamer / article）、Word（`.docx`）、JSON、YAML
 - **输出**：16:9 `.pptx`，文字可编辑，支持备注（演讲者视图可直接看到）
 - **公式**：行内 `$...$`、独立 `$$...$$`；矩阵 `pmatrix/bmatrix/vmatrix`、`cases`、`aligned` 多行；公式里可以写中文（`\text{毛利率}`）
 - **代码**：自带轻量高亮（Python / JS / TS / Java / Go / Rust / C / C++ / SQL / Bash / JSON / YAML），不依赖 Pygments
@@ -310,6 +310,40 @@ slideforge build examples/gnn-talk.tex --style paper # 14 页组会报告
 
 即使文件名是 `.md`，只要内容里有 `\documentclass`、`\begin{frame}` 之类的特征，也会自动按 LaTeX 解析——直接粘贴一段 `.tex` 到编辑器里就能看到效果。
 
+## Word 输入
+
+把 `.docx` 直接交给 SlideForge，它会先转成 Markdown 再排成幻灯片——所以你在工作台里看到的是一份**可继续编辑的稿子**，而不是黑盒结果。
+
+```bash
+slideforge build 报告.docx                  # -> 报告.pptx
+slideforge build 报告.docx --style dark
+slideforge parse 报告.docx -o 报告.json      # 看看它转成了什么
+```
+
+转换规则：
+
+| Word | 变成 |
+| --- | --- |
+| Title / Subtitle（或「标题」「副标题」样式） | 封面（frontmatter 的 title / subtitle / author） |
+| 标题 1 / 标题 2 / 标题 3（含 `outlineLvl`） | 章节页 / 页面标题 / 页内小标题 |
+| 项目符号、编号列表（含缩进层级） | `-` / `1.`，层级按 `ilvl` 折算 |
+| 加粗 / 斜体 / 删除线 / 等宽字体 / 超链接 | `**` / `*` / `~~` / 反引号 / `[文字](链接)` |
+| 内嵌图片 | `![](…)`，题注（Caption 样式）自动变成 `<!-- caption: … -->` |
+| 表格 | 三线表（首个非空行当表头，合并单元格按上格填） |
+| 引用样式 | 引用块 |
+| `w:br type="page"` | 忽略（标题本来就分页） |
+
+几点说明：
+
+- 只有一种标题级别时，每个标题各成一页；同时有「标题 1 + 标题 2」时，标题 1 变成章节页、标题 2 变成内容页，并把章节名放在标题上方的小标签里。
+- 章节页上如果还跟着一段不长的引言，会排成章节页的副文案；太长就退回普通页面，避免被截断。
+- 插图在本地（CLI）会抽到 `报告-media/` 目录并按路径引用；在工作台里则以 data URI 内联，不落盘。单图超过 2.5 MB、总量超过 12 MB 会跳过并提示。
+- **公式**是 Word 私有的 OMML 格式，目前按纯文本导入并给出警告；需要公式就改写为 `$…$`。
+- 旧版 `.doc`（Word 97-2003）不支持，请在 Word 里「另存为 .docx」。
+- 不做的：页眉页脚、批注、修订痕迹、SmartArt、图表对象、文本框里的复杂排版。
+
+---
+
 ## JSON / YAML 输入
 
 适合「用脚本批量生成 PPT」的场景：
@@ -436,6 +470,7 @@ slideforge/
 ├─ slideforge/
 │  ├─ parser.py      Markdown/JSON → 幻灯片 AST（分页、frontmatter、公式占位、版式推断）
 │  ├─ latex.py       LaTeX（beamer/article）→ 同一套 Markdown 方言
+│  ├─ docx.py        Word（.docx）→ 同一套 Markdown 方言（直接读 OOXML，不依赖 python-docx）
 │  ├─ builder.py     AST → pptx（11 种版式、自适应排版、页脚页码）
 │  ├─ pptx_kit.py    python-pptx 的补丁层（项目符号、边框、圆角、渐变、图片适配）
 │  ├─ mathrender.py  LaTeX → 透明 PNG（mathtext / latex，矩阵与多行合成）

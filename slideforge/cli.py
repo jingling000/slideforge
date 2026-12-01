@@ -13,12 +13,11 @@ from typing import List, Optional
 from . import __version__
 from .builder import build_deck
 from .latex import demo_latex
-from .parser import DECK_SAMPLE, ParseError, parse_any, parse_markdown
+from .parser import DECK_SAMPLE, LEGACY_DOC_EXT, ParseError, parse_file
 from .themes import (
     DEFAULT_THEME_NAME,
     STYLE_PRESETS,
     THEME_ORDER,
-    get_theme,
     load_theme,
     resolve_style,
     style_summary,
@@ -26,11 +25,14 @@ from .themes import (
 )
 
 
-def _read(path: str) -> str:
+def _load_deck(path: str, keep_markdown: bool = False) -> dict:
+    """Read any supported source: .md/.tex/.json/.yaml/.docx."""
     p = Path(path)
     if not p.exists():
         raise SystemExit(f"找不到文件：{path}")
-    return p.read_text(encoding="utf-8-sig")
+    if p.suffix.lower() in LEGACY_DOC_EXT:
+        raise ParseError("旧版 .doc 不支持，请在 Word 里「另存为 .docx」后重试")
+    return parse_file(path, keep_markdown=keep_markdown)
 
 
 def _utf8_console() -> None:
@@ -51,10 +53,9 @@ def _utf8_console() -> None:
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    text = _read(args.input)
     base_dir = str(Path(args.input).resolve().parent)
     try:
-        deck = parse_any(text, args.input)
+        deck = _load_deck(args.input)
     except ParseError as exc:
         print(f"解析失败：{exc}", file=sys.stderr)
         return 2
@@ -93,8 +94,11 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 
 def cmd_parse(args: argparse.Namespace) -> int:
-    text = _read(args.input)
-    deck = parse_any(text, args.input)
+    try:
+        deck = _load_deck(args.input, keep_markdown=True)
+    except ParseError as exc:
+        print(f"解析失败：{exc}", file=sys.stderr)
+        return 2
     data = json.dumps(deck, ensure_ascii=False, indent=2)
     if args.output:
         Path(args.output).write_text(data, encoding="utf-8")
@@ -148,13 +152,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="slideforge",
-        description="把 Markdown / LaTeX / JSON / YAML 变成漂亮的 PPTX（支持公式、代码、表格）。",
+        description="把 Markdown / LaTeX / Word / JSON / YAML 变成漂亮的 PPTX（支持公式、代码、表格）。",
     )
     p.add_argument("-V", "--version", action="version", version=f"slideforge {__version__}")
     sub = p.add_subparsers(dest="command")
 
     b = sub.add_parser("build", help="生成 pptx")
-    b.add_argument("input", help="输入的 .md / .tex / .json / .yaml 文件")
+    b.add_argument("input", help="输入的 .md / .tex / .docx / .json / .yaml 文件")
     b.add_argument("-o", "--output", help="输出 .pptx 路径")
     b.add_argument("-t", "--theme", help=f"主题名：{', '.join(THEME_ORDER)} 或主题 JSON 路径")
     b.add_argument(

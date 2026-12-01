@@ -1,8 +1,8 @@
 # SlideForge
 
-**把 Markdown / LaTeX 变成一份可编辑的 PPTX。**
+**把 Markdown / LaTeX / Word 变成一份可编辑的 PPTX。**
 
-写一份 `.md`——标题、要点、代码、公式、表格、截图——SlideForge 把它排成可修改的 16:9 PowerPoint。
+写一份 `.md`——标题、要点、代码、公式、表格、截图——SlideForge 把它排成可修改的 16:9 PowerPoint。手上有 Word 报告，也可以直接把 `.docx` 拖进来。
 
 [![CI](https://github.com/jingling000/slideforge/actions/workflows/ci.yml/badge.svg)](https://github.com/jingling000/slideforge/actions/workflows/ci.yml) [![release](docs/badges/release.svg)](https://github.com/jingling000/slideforge/releases) ![license](docs/badges/license.svg) ![python](docs/badges/python.svg) ![output](docs/badges/output.svg)
 
@@ -16,7 +16,7 @@
    —— Windows `SlideForge-windows-x64.exe`，macOS `SlideForge-macos-arm64`，Linux `SlideForge-linux-x64`。
 2. **双击**：等几秒，浏览器自动打开工作台。
    Windows 若弹 SmartScreen（未做代码签名），点「更多信息」→「仍要运行」。
-3. **出片**：把 `.md` 拖进左边（图片一起拖），右边看实时预览，右上角点「生成 PPTX」。
+3. **出片**：把 `.md` 或 `.docx` 拖进左边（图片一起拖），右边看实时预览，右上角点「生成 PPTX」。
 
 不用装 Python，不用联网装依赖，关掉窗口就退出。
 
@@ -25,6 +25,7 @@
 ```bash
 pip install -e ".[web]"                 # 需要 Python 3.9+
 slideforge build 稿件.md                 # -> 稿件.pptx，论文白风格
+slideforge build 报告.docx               # Word 也行，标题 1/2 自动分页
 slideforge build 稿件.md --style dark    # 夜幕深色，适合技术分享
 ```
 
@@ -58,5 +59,6 @@ $$
 
 - `---` 是分页符；整篇没写 `---` 就按标题自动分页，博客原文也能直接丢进来；
 - 代码用三反引号围栏（可标语言名，会自动高亮），表格用 `|`，图片用 `![说明](a.png)`（相对路径按源文件所在目录解析）。
+- 拖入 `.docx` 会先转成 Markdown 放进编辑器：标题 1/2/3 变成页面与章节页，列表、加粗、图片、表格、题注都保留，导入后可以照常改。
 
 更细的写法、主题参数、LaTeX 输入、HTTP 接口、已知限制见 [详细文档](docs/GUIDE.md)。

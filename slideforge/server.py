@@ -18,12 +18,14 @@ from pydantic import BaseModel
 from . import __version__
 from .assets import embed_data_uris
 from .builder import build_deck
+from .docx import docx_to_markdown
 from .latex import demo_latex
-from .parser import DECK_SAMPLE, ParseError, parse_any
+from .parser import DECK_SAMPLE, ParseError, parse_any, parse_docx
 from .themes import DEFAULT_THEME_NAME, THEME_ORDER, load_theme, resolve_style, style_summary, theme_summary
 
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 SOURCE_EXT = {".md", ".markdown", ".mdx", ".txt", ".json", ".yaml", ".yml", ".tex", ".latex", ".ltx"}
+BINARY_EXT = {".docx"}
 
 
 def _safe_relpath(name: str) -> str:
@@ -95,10 +97,12 @@ def _theme_payload(theme_name: Optional[str], deck: Optional[dict] = None) -> di
     return theme
 
 
-def _parse(content: str, filename: str, base_dir: str) -> dict:
-    if not content.strip():
+def _parse(content: str, filename: str, base_dir: str, path: Optional[str] = None) -> dict:
+    if not path and not content.strip():
         raise HTTPException(status_code=400, detail="内容为空")
     try:
+        if path:
+            return parse_docx(path)
         return parse_any(content, filename)
     except ParseError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
@@ -121,6 +125,20 @@ def get_sample(format: str = "md") -> dict:
     if format.lower() in ("tex", "latex"):
         return {"content": demo_latex(), "filename": "demo.tex"}
     return {"content": DECK_SAMPLE, "filename": "demo.md"}
+
+
+@app.post("/api/import")
+async def import_docx(file: UploadFile = File(...)) -> dict:
+    """Word -> Markdown, so the workbench can keep editing what it imported."""
+    data = await file.read()
+    try:
+        markdown, warnings = docx_to_markdown(data, image_mode="data")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=422, detail=f"读取 Word 失败：{exc}")
+    stem = Path(file.filename or "deck.docx").stem or "deck"
+    return {"content": markdown, "filename": f"{stem}.md", "warnings": warnings}
 
 
 @app.post("/api/preview")
@@ -151,6 +169,7 @@ async def convert(
     workdir = Path(tempfile.mkdtemp(prefix="slideforge-job-"))
     source_text = content
     source_name = filename or "deck.md"
+    source_path: Optional[Path] = None
     by_basename: dict = {}
 
     for upload in files or []:
@@ -160,15 +179,19 @@ async def convert(
         with target.open("wb") as fh:
             shutil.copyfileobj(upload.file, fh)
         by_basename.setdefault(Path(rel).name.lower(), target)
-        if not source_text and Path(rel).suffix.lower() in SOURCE_EXT:
+        suffix = Path(rel).suffix.lower()
+        if source_path is None and suffix in BINARY_EXT and not source_text.strip():
+            source_path = target
+            source_name = Path(rel).name
+        elif not source_text.strip() and suffix in SOURCE_EXT:
             source_text = target.read_text(encoding="utf-8-sig", errors="replace")
             source_name = Path(rel).name
 
-    if not source_text:
-        raise HTTPException(status_code=400, detail="请上传 .md / .tex / .json 文件，或直接粘贴内容")
+    if not source_text.strip() and source_path is None:
+        raise HTTPException(status_code=400, detail="请上传 .md / .tex / .docx / .json 文件，或直接粘贴内容")
 
     try:
-        deck = _parse(source_text, source_name, str(workdir))
+        deck = _parse(source_text, source_name, str(workdir), path=str(source_path) if source_path else None)
         # a dropped folder may lose its top-level dir ("assets/x.png" -> "demo/assets/x.png"),
         # so fill missing relative paths from matching basenames before rendering
         refs: List[str] = []

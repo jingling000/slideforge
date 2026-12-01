@@ -648,7 +648,7 @@
         throw new Error(data.detail || `HTTP ${res.status}`);
       }
       const blob = await res.blob();
-      const name = (state.filename || "deck.md").replace(/\.(md|markdown|txt|tex|latex|ltx|json|ya?ml)$/i, "") + ".pptx";
+      const name = (state.filename || "deck.md").replace(/\.(md|markdown|txt|tex|latex|ltx|json|ya?ml|docx)$/i, "") + ".pptx";
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -828,6 +828,45 @@
   async function handleFiles(fileList) {
     const list = Array.from(fileList || []);
     if (!list.length) return;
+
+    const word = list.find((f) => /\.docx$/i.test(f.name));
+    const legacy = list.find((f) => /\.doc$/i.test(f.name));
+    if (word || legacy) {
+      if (!word) {
+        toast("旧版 .doc 不支持，请在 Word 里「另存为 .docx」", true);
+        return;
+      }
+      state.files = list.filter((f) => f !== word);
+      setStatus("正在读取 Word…");
+      try {
+        const form = new FormData();
+        form.append("file", word, word.name);
+        const res = await fetch("/api/import", { method: "POST", body: form });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.detail || `HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        state.mode = "md";
+        state.filename = data.filename || "deck.md";
+        paintMode();
+        editor.value = data.content || "";
+        updateDocMeta();
+        preview();
+        const warns = data.warnings || [];
+        toast(
+          warns.length
+            ? `已导入 Word，${warns.length} 条提示：${warns[0]}`
+            : "已导入 Word，可以继续编辑或导出",
+          warns.length > 0
+        );
+      } catch (err) {
+        setStatus(`导入失败：${err.message}`, "error");
+        toast(`导入失败：${err.message}`, true);
+      }
+      return;
+    }
+
     state.files = list;
     const src = list.find((f) => /\.(md|markdown|txt|tex|latex|ltx|json|ya?ml)$/i.test(f.name));
     if (src) {

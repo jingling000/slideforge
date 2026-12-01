@@ -2,6 +2,23 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.0] - 2026-12-01
+
+### 新增
+
+- **Word 输入（.docx）**：`slideforge build 报告.docx`，或在工作台把 Word 拖进去。
+  - 直接读 OOXML（`zipfile` + `ElementTree`），不引入 `python-docx` / `lxml`，免安装包体积基本不变。
+  - 标题 1/2/3（含中文样式名与 `outlineLvl`）→ 章节页 / 页面标题 / 页内小标题；Title、Subtitle 样式 → 封面。
+  - 列表（含 `ilvl` 层级、`numFmt` 区分项目符号与编号）、加粗 / 斜体 / 删除线 / 等宽字体、超链接、内嵌图片、题注（Caption）、表格（合并单元格）、引用样式全部映射到 Markdown。
+  - 工作台新增 `POST /api/import`：把 Word 转成 Markdown **放进编辑器**，导入后仍可继续编辑、换主题、导出，而不是只能拿一个黑盒 pptx。
+  - 图片：CLI 抽到 `<文件名>-media/` 并按路径引用；工作台内联为 data URI。单图 > 2.5 MB 或总量 > 12 MB 会跳过并提示。
+  - OMML 公式、SmartArt、图表、页眉页脚、批注按纯文本或忽略处理，并给出警告；旧版 `.doc` 提示「另存为 .docx」。
+
+### 变更
+
+- 自动封面只认 `title`：只有 `author` 的稿子不再生成一个没有标题的空白封面。
+- 续页标题为空时不再输出「（续）」孤零零两个字。
+
 ## [0.2.0] - 2026-12-01
 
 ### 新增
