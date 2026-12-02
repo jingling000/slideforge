@@ -222,8 +222,9 @@ class DeckBuilder:
             self._draw_kicker(slide, kicker, top)
             top += max(0.34, self.sizes.get("kicker", 10.5) * 2.6 / 72.0)
         if not inlines:
-            # continuation page: section label only, no repeated heading
-            return top
+            # no heading: either a continuation page (section label only) or the
+            # preamble of a note, which has nothing at all above the text
+            return top if kicker else 0.0
         if underline is None:
             underline = self.title_rule
         text = plain_text(inlines)
@@ -1211,15 +1212,35 @@ class DeckBuilder:
         if ast.get("blocks"):
             self._render_flow(slide, ast["blocks"], MARGIN_X + 0.57, body_top + 1.55, CONTENT_W - 1.6, 2.0, self.sizes["body"])
 
+    def _body_top(self, bottom: float) -> float:
+        """Where the text starts on this page.
+
+        Normally just under the title. A page with neither a heading nor a
+        section label is a preamble (the lead-in of a note): pushing it down to
+        the body margin left a hole where a title should have been.
+        """
+        if bottom <= 0:
+            return 1.15
+        return max(BODY_Y, bottom + self.body_gap)
+
     def _layout_bullets(self, slide, ast) -> None:
         bottom = self._title(slide, ast)
-        y = max(BODY_Y, bottom + self.body_gap)
+        y = self._body_top(bottom)
         h = SLIDE_H - y - 0.85
-        self._render_flow(slide, ast.get("blocks") or [], MARGIN_X, y, CONTENT_W, h, self.sizes["body"])
+        self._render_flow(
+            slide,
+            ast.get("blocks") or [],
+            MARGIN_X,
+            y,
+            CONTENT_W,
+            h,
+            self.sizes["body"],
+            valign="top" if bottom <= 0 else "auto",
+        )
 
     def _layout_code(self, slide, ast) -> None:
         bottom = self._title(slide, ast)
-        y = max(BODY_Y, bottom + self.body_gap)
+        y = self._body_top(bottom)
         h = SLIDE_H - y - 0.8
         blocks = ast.get("blocks") or []
         codes = [b for b in blocks if b["type"] == "code"]
@@ -1255,7 +1276,7 @@ class DeckBuilder:
 
     def _layout_table(self, slide, ast) -> None:
         bottom = self._title(slide, ast)
-        y = max(BODY_Y, bottom + self.body_gap)
+        y = self._body_top(bottom)
         h = SLIDE_H - y - 0.85
         blocks = ast.get("blocks") or []
         tables = [b for b in blocks if b["type"] == "table"]
@@ -1301,7 +1322,7 @@ class DeckBuilder:
 
     def _layout_image(self, slide, ast) -> None:
         bottom = self._title(slide, ast)  # keeps the section label on continuation pages
-        y = max(BODY_Y, bottom + self.body_gap)
+        y = self._body_top(bottom)
         h = SLIDE_H - y - 0.8
         imgs = [b for b in ast.get("blocks") or [] if b["type"] == "image"]
         rest = [b for b in ast.get("blocks") or [] if b["type"] != "image"]
@@ -1325,7 +1346,7 @@ class DeckBuilder:
 
     def _layout_image_right(self, slide, ast) -> None:
         bottom = self._title(slide, ast)
-        y = max(BODY_Y, bottom + self.body_gap)
+        y = self._body_top(bottom)
         h = SLIDE_H - y - 0.85
         blocks = ast.get("blocks") or []
         imgs = [b for b in blocks if b["type"] == "image"]
@@ -1364,7 +1385,7 @@ class DeckBuilder:
 
     def _layout_math(self, slide, ast) -> None:
         bottom = self._title(slide, ast)
-        y = max(BODY_Y, bottom + self.body_gap)
+        y = self._body_top(bottom)
         h = SLIDE_H - y - 0.9
         maths = [b for b in ast.get("blocks") or [] if b["type"] == "math"]
         rest = [b for b in ast.get("blocks") or [] if b["type"] != "math"]
@@ -1375,7 +1396,7 @@ class DeckBuilder:
 
     def _layout_columns(self, slide, ast) -> None:
         bottom = self._title(slide, ast)
-        y = max(BODY_Y, bottom + self.body_gap)
+        y = self._body_top(bottom)
         h = SLIDE_H - y - 0.85
         blocks = ast.get("blocks") or []
         left: List[Dict[str, Any]] = []

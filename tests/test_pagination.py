@@ -140,7 +140,12 @@ def test_repo_blog_post_example_builds_clean():
     """examples/blog-post.md is a real blog post — keep it buildable and intact."""
     root = Path(__file__).resolve().parents[1] / "examples"
     deck = parse_markdown((root / "blog-post.md").read_text(encoding="utf-8"))
-    assert len(deck["slides"]) == 10
+    # cover + the ten pages the post itself is made of
+    assert len(deck["slides"]) == 11
+    assert deck["slides"][0]["layout"] == "cover"
+    assert deck["meta"]["title"].startswith("【40】")
+    # the deck title belongs to the cover only
+    assert all(s["title_text"] != deck["meta"]["title"] for s in deck["slides"][1:])
 
     prs, warnings = build_deck(deck, get_theme("thesis"), base_dir=str(root))
     assert warnings == []

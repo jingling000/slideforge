@@ -13,6 +13,9 @@
   const TOP_Y = 0.62 * IN;
   const BODY_Y = 1.92 * IN;
   const BODY_H = H - BODY_Y - 0.95 * IN;
+  // a page with no heading and no section label is a preamble: start it high,
+  // otherwise the empty band above the text looks like a missing title
+  const bodyTop = (t, theme) => (t.bottom > 0 ? Math.max(BODY_Y, t.bottom + bgap(theme)) : 1.15 * IN);
 
   const MODE_FILENAMES = { md: "deck.md", tex: "deck.tex", json: "deck.json" };
   const MODE_PLACEHOLDERS = {
@@ -146,7 +149,7 @@
       top += Math.max(0.34 * IN, kSize * 2.6);
     }
     // a continuation page has no heading of its own — only the section label
-    if (!inlines.length) return { html, bottom: top };
+    if (!inlines.length) return { html, bottom: kick ? top : 0 };
     html += `<div class="s-title" style="left:${px(MX)};top:${px(top)};width:${px(CW)};font-size:${px(size)}">${inlineHTML(
       inlines,
       size
@@ -444,7 +447,7 @@
         }
         target.push(b);
       }
-      const y = Math.max(BODY_Y, t.bottom + bgap(theme));
+      const y = bodyTop(t, theme);
       const h = H - y - 0.85 * IN;
       inner += `<div style="position:absolute;left:${px(MX)};top:${px(y)};width:${px(CW)};height:${px(
         h
@@ -456,7 +459,7 @@
     } else if (slide.layout === "image-right") {
       const t = titleBlock(slide, theme);
       inner += t.html;
-      const y = Math.max(BODY_Y, t.bottom + bgap(theme));
+      const y = bodyTop(t, theme);
       const h = H - y - 0.85 * IN;
       const imgs = (slide.blocks || []).filter((b) => b.type === "image");
       const rest = (slide.blocks || []).filter((b) => b.type !== "image");
@@ -473,7 +476,7 @@
     } else if (slide.layout === "image") {
       const t = titleBlock(slide, theme);
       inner += t.html;
-      const y = Math.max(BODY_Y, t.bottom + bgap(theme));
+      const y = bodyTop(t, theme);
       const h = H - y - 0.8 * IN;
       const imgs = (slide.blocks || []).filter((b) => b.type === "image");
       inner += `<div style="position:absolute;left:${px(MX)};top:${px(y)};width:${px(CW)};height:${px(
@@ -484,13 +487,14 @@
     } else {
       const t = titleBlock(slide, theme);
       inner += t.html;
-      const y = Math.max(BODY_Y, t.bottom + bgap(theme));
+      const y = bodyTop(t, theme);
       const h = H - y - 0.85 * IN;
       const blocks = slide.blocks || [];
       const scale = blocks.length > 4 ? 0.92 : 1;
+      const anchorTop = t.bottom > 0 ? "" : "justify-content:flex-start;";
       inner += `<div class="s-body" data-fit style="left:${px(MX)};top:${px(y)};width:${px(CW)};height:${px(
         h
-      )};gap:${px(18)};transform-origin:top left">${flowBlock(slide, theme, { scale })}</div>`;
+      )};gap:${px(18)};transform-origin:top left;${anchorTop}">${flowBlock(slide, theme, { scale })}</div>`;
     }
 
     inner += footerBlock(slide, theme, index, total);

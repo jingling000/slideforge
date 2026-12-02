@@ -122,6 +122,36 @@ def test_heading_split_fallback():
     assert len(deck["slides"]) == 3
 
 
+def test_lone_h1_is_the_deck_title_not_a_page():
+    """Notes often use "#" for the title and "###" for the sections — honour that."""
+    md = (
+        "# Python如何调用API\n\n"
+        "事情是这样的，某某某问我能不能批量检查序列。\n\n"
+        "### 1. 调用模块\n\n```python\nimport requests\n```\n\n"
+        "### 2. 定义函数\n\n写一个函数。\n"
+    )
+    deck = parse_markdown(md)
+    assert deck["meta"]["title"] == "Python如何调用API"
+    assert deck["slides"][0]["layout"] == "cover"
+    titles = [s["title_text"] for s in deck["slides"]]
+    # the lead-in keeps the page it makes, but not the deck title on top of it
+    assert titles == ["Python如何调用API", "", "1. 调用模块", "2. 定义函数"]
+
+
+def test_h1_per_page_still_splits_without_a_cover():
+    md = "# 第一页\n\n内容一\n\n# 第二页\n\n内容二\n"
+    deck = parse_markdown(md)
+    assert [s["title_text"] for s in deck["slides"]] == ["第一页", "第二页"]
+
+
+def test_frontmatter_title_wins_over_a_lone_h1():
+    md = "---\ntitle: 正经标题\n---\n\n# 正文里的大标题\n\n### 一\n\n内容\n"
+    deck = parse_markdown(md)
+    assert deck["meta"]["title"] == "正经标题"
+    # the frontmatter title already covers the deck, so the h1 stays a page
+    assert "正文里的大标题" in [s["title_text"] for s in deck["slides"]]
+
+
 def test_json_deck():
     data = {
         "meta": {"title": "JSON 演示", "theme": "sepia"},

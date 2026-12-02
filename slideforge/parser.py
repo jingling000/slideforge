@@ -179,9 +179,62 @@ def split_slides(body: str) -> List[str]:
     return [c for c in out if c]
 
 
+def atx_headings(body: str) -> List[Tuple[int, int, str]]:
+    """Every ATX heading outside code fences, as ``(level, line_index, text)``."""
+    heads: List[Tuple[int, int, str]] = []
+    in_fence = False
+    fence_char = ""
+    for idx, line in enumerate(body.split("\n")):
+        stripped = line.strip()
+        if in_fence:
+            if stripped.startswith(fence_char * 3):
+                in_fence = False
+            continue
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = True
+            fence_char = stripped[0]
+            continue
+        m = re.match(r"^(#{1,6})[ \t]+(\S.*?)[ \t]*$", line)
+        if m:
+            heads.append((len(m.group(1)), idx, m.group(2)))
+    return heads
+
+
+def heading_plan(body: str, have_title: bool = False) -> Optional[Dict[str, Any]]:
+    """Work out which heading level starts a page, from the document itself.
+
+    Notes are written the way their author thinks, not the way a tool wants it.
+    A single ``#`` on top of a pile of ``###`` means "this is the deck title and
+    those are the pages"; ``##`` chapters with ``###`` inside them mean two
+    levels of nesting. Picking a fixed level gets one of those wrong.
+    """
+    heads = atx_headings(body)
+    if len(heads) < 2:
+        return None
+
+    levels = [h[0] for h in heads]
+    top = min(levels)
+    deck: Optional[Tuple[int, int, str]] = None
+    rest = heads
+    if not have_title and levels.count(top) == 1 and heads[0][0] == top:
+        # one lone top-level heading: it titles the whole deck, not a page
+        deck = heads[0]
+        rest = heads[1:]
+    if len(rest) < 2:
+        return None
+
+    page_level = min(h[0] for h in rest)
+    return {
+        "deck": deck,
+        "page_level": page_level,
+        "levels": (page_level, page_level + 1),
+    }
+
+
 def split_by_headings(body: str, levels: Sequence[int] = (2, 3)) -> List[str]:
-    """Fallback splitter: start a new slide at every level-2 (and level-3) heading."""
-    pat = re.compile("^#{%d,%d}\\s+\\S" % (min(levels), max(levels)))
+    """Fallback splitter: start a new slide at every heading in ``levels``."""
+    wanted = set(levels)
+    pat = re.compile(r"^(#{%d,%d})\s+\S" % (min(wanted), max(wanted)))
     chunks: List[List[str]] = []
     in_fence = False
     fence_char = ""
@@ -200,8 +253,10 @@ def split_by_headings(body: str, levels: Sequence[int] = (2, 3)) -> List[str]:
                 chunks[-1].append(line)
             continue
         if pat.match(line) and chunks:
-            chunks.append([line])
-            continue
+            level = len(line) - len(line.lstrip("#"))
+            if level in wanted:
+                chunks.append([line])
+                continue
         if not chunks:
             chunks.append([line])
         else:
@@ -745,12 +800,27 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
 
     chunks = split_slides(body)
     by_headings = False
+    page_level = 2
     # "###" also starts a page: a tutorial written as sections/subsections maps
     # to one page per subsection instead of piling everything on one slide
-    levels = (2,) if str(opts.get("split", "h3")).lower() in ("h2", "2") else (2, 3)
-    if len(chunks) <= 1 and re.search(r"^##\s+\S", body, re.M) and not opts.get("no_heading_split"):
-        chunks = split_by_headings(body, levels)
-        by_headings = True
+    levels: Tuple[int, ...] = (2,) if str(opts.get("split", "h3")).lower() in ("h2", "2") else (2, 3)
+    if len(chunks) <= 1 and not opts.get("no_heading_split"):
+        plan = None if opts.get("split") else heading_plan(body, have_title=bool(meta.get("title")))
+        if plan:
+            levels = plan["levels"]
+            page_level = plan["page_level"]
+            deck_head = plan["deck"]
+            if deck_head:
+                # the lone top heading titles the deck: take it out of the body so
+                # the cover carries it and no page repeats it
+                lines = body.split("\n")
+                meta.setdefault("title", deck_head[2])
+                body = "\n".join(lines[: deck_head[1]] + lines[deck_head[1] + 1 :])
+            chunks = split_by_headings(body, levels)
+            by_headings = True
+        elif re.search(r"^#{2}\s+\S", body, re.M):
+            chunks = split_by_headings(body, levels)
+            by_headings = True
 
     md = _make_md()
     bp = _BlockParser(md, store)
@@ -789,13 +859,13 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
             clean_lines.append(line)
 
         if by_headings:
-            head = re.match(r"^(#{2,3})[ \t]+(.+?)\s*$", chunk.strip().split("\n", 1)[0])
+            head = re.match(r"^(#{%d,%d})[ \t]+(.+?)\s*$" % (page_level, page_level + 1), chunk.strip().split("\n", 1)[0])
             if head:
                 label = _plain_label(head.group(2))
-                if len(head.group(1)) == 2:
+                if len(head.group(1)) == page_level:
                     section_label = label
                 elif section_label and not kicker:
-                    # "###" page: the parent "##" becomes the small label above the title
+                    # a nested heading page: its parent becomes the small label
                     kicker = section_label
 
         parsed = bp.parse_chunk("\n".join(clean_lines))
