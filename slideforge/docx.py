@@ -518,7 +518,6 @@ class DocxConverter:
         levels = sorted({p["level"] for p in pages if p["title"]})
         divider = len(levels) >= 2
         page_level = levels[-1] if levels else 1
-        section = ""
 
         head = ["---"]
         for key in ("title", "subtitle", "author"):
@@ -532,7 +531,6 @@ class DocxConverter:
             if not title and not lines:
                 continue
             if divider and title and level < page_level:
-                section = title
                 # a divider only stays a divider while the chapter intro still fits it
                 intro = sum(len(x) for x in lines)
                 if intro <= 160:
@@ -540,8 +538,9 @@ class DocxConverter:
                 else:
                     body = f"# {title}"
             elif title:
-                kicker = f"<!-- kicker: {section.replace('-->', '→')} -->\n" if section else ""
-                body = f"{kicker}# {title}"
+                # the chapter name is *not* repeated above the heading: the page
+                # title is enough, and a second small label looked like clutter
+                body = f"# {title}"
             else:
                 body = ""
             chunk = _join_lines([body] + lines if body else lines)

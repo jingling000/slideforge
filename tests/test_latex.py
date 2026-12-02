@@ -171,7 +171,8 @@ Done.
     assert ("section", "Method") in titles
     assert ("bullets", "Message passing") in titles
     method = next(s for s in deck["slides"] if s["title_text"] == "Message passing")
-    assert method["kicker"] == "Method"
+    # no chapter label above the subsection heading — the title says it already
+    assert method["kicker"] == ""
 
 
 def test_article_long_section_is_split():

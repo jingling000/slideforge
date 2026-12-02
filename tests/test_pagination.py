@@ -22,7 +22,7 @@ def _blocks_of(deck):
     return [b["type"] for s in deck["slides"] for b in s["blocks"]]
 
 
-def test_level_three_heading_starts_a_page_with_kicker():
+def test_nested_heading_is_a_page_of_its_own():
     md = """# 教程
 
 导语。
@@ -41,7 +41,8 @@ def test_level_three_heading_starts_a_page_with_kicker():
     titles = [s["title_text"] for s in deck["slides"]]
     assert "1. 下载" in titles and "2. 使用" in titles
     page = next(s for s in deck["slides"] if s["title_text"] == "1. 下载")
-    assert page["kicker"] == "安装"
+    # the parent chapter is not repeated as a small label above the title
+    assert page["kicker"] == ""
 
 
 def test_many_images_are_split_not_dropped(tmp_path):

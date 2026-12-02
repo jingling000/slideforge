@@ -591,14 +591,6 @@ def _merge_runs(runs: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-_INLINE_MD_RE = re.compile(r"!?\[([^\]]*)\]\([^)]*\)|`([^`]*)`|\*\*([^*]+)\*\*")
-
-
-def _plain_label(text: str) -> str:
-    """Raw heading text -> plain text, for kickers and continuation titles."""
-    out = _INLINE_MD_RE.sub(lambda m: m.group(1) or m.group(2) or m.group(3) or "", text)
-    return re.sub(r"\s+", " ", out).strip()
-
 
 def _infer_layout(slide: Dict[str, Any]) -> str:
     if slide.get("layout"):
@@ -800,7 +792,6 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
 
     chunks = split_slides(body)
     by_headings = False
-    page_level = 2
     # "###" also starts a page: a tutorial written as sections/subsections maps
     # to one page per subsection instead of piling everything on one slide
     levels: Tuple[int, ...] = (2,) if str(opts.get("split", "h3")).lower() in ("h2", "2") else (2, 3)
@@ -808,7 +799,6 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
         plan = None if opts.get("split") else heading_plan(body, have_title=bool(meta.get("title")))
         if plan:
             levels = plan["levels"]
-            page_level = plan["page_level"]
             deck_head = plan["deck"]
             if deck_head:
                 # the lone top heading titles the deck: take it out of the body so
@@ -826,7 +816,6 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
     bp = _BlockParser(md, store)
     warnings: List[str] = []
     slides: List[Dict[str, Any]] = []
-    section_label = ""
 
     for idx, chunk in enumerate(chunks):
         layout = None
@@ -858,16 +847,10 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
                 continue
             clean_lines.append(line)
 
-        if by_headings:
-            head = re.match(r"^(#{%d,%d})[ \t]+(.+?)\s*$" % (page_level, page_level + 1), chunk.strip().split("\n", 1)[0])
-            if head:
-                label = _plain_label(head.group(2))
-                if len(head.group(1)) == page_level:
-                    section_label = label
-                elif section_label and not kicker:
-                    # a nested heading page: its parent becomes the small label
-                    kicker = section_label
-
+        # A page carries its own heading only. The parent chapter used to be
+        # repeated above it as a small label ("kicker"), which read as decoration
+        # rather than information — the title already says where you are. Write
+        # an explicit ``<!-- kicker: ... -->`` if a label is really wanted.
         parsed = bp.parse_chunk("\n".join(clean_lines))
         slide = {
             "index": len(slides) + 1,
@@ -1211,7 +1194,7 @@ footer: SlideForge · Markdown to PPTX
 - **一次编写，多种输出**：预览、PPTX 都由同一份 AST 生成
 - 版本管理友好：`git diff` 能看懂你的排版改动
 - 公式、代码、表格都使用熟悉的语法
-- 标题上方的小蓝字来自当前章节，也可以写 `<!-- kicker: 自定义标签 -->`
+- 标题上方默认没有多余小字，需要时可写 `<!-- kicker: 自定义标签 -->`
 
 # 为什么用 Markdown 写 PPT
 

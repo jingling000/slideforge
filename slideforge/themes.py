@@ -167,7 +167,9 @@ BUILTIN_THEMES: Dict[str, Dict[str, Any]] = {
         title_rule_thickness=0.05,
         decor=False,
         kicker=True,
-        kicker_from_section=True,
+        # no automatic chapter label above the title: it repeated what the
+        # heading below already said. An explicit <!-- kicker: --> still shows.
+        kicker_from_section=False,
         image_border=True,
         table_style="booktabs",
         number_captions=True,

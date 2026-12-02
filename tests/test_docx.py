@@ -148,8 +148,9 @@ def test_headings_become_pages(sample_docx: Path):
     md, _ = docx_to_markdown(sample_docx.read_bytes())
     assert "<!-- layout: section -->\n# 背景" in md
     assert "<!-- layout: section -->\n# 进展" in md
-    assert "<!-- kicker: 进展 -->\n# 数据" in md
-    assert "<!-- kicker: 进展 -->\n# 结论" in md
+    # the chapter name is not duplicated as a label above each page heading
+    assert "<!-- kicker:" not in md
+    assert "\n# 数据" in md and "\n# 结论" in md
 
 
 def test_inline_formatting_and_lists(sample_docx: Path):

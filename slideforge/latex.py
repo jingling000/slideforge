@@ -1201,9 +1201,9 @@ def _article_slides(body: str, ctx: _Ctx, meta: Dict[str, str]) -> List[str]:
                     continue
                 for page in _chunk(blocks):
                     chunks.append(
-                        # every page of the subsection carries its title, so a
-                        # page turned over mid-way still says where it is
-                        _slide_md(sub_title, page, kicker=sections_title, ctx=ctx)
+                        # every page of the subsection carries its own title; the
+                        # chapter name is not repeated as a small label above it
+                        _slide_md(sub_title, page, ctx=ctx)
                     )
         else:
             blocks = _blocks(raw, ctx)

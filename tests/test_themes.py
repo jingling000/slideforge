@@ -14,11 +14,12 @@ def test_default_theme_is_thesis():
     assert theme["colors"]["bg"] == "#FFFFFF"
     assert theme["dark"] is False
     # the quiet look: a thin accent rule under the title (half the text width),
-    # no rings on the cover, a label above each title, thin frame around figures
+    # no rings on the cover, no automatic label above the titles, thin frame
+    # around figures
     assert theme["title_rule"] == "half"
     assert theme["decor"] is False
     assert theme["kicker"] is True
-    assert theme["kicker_from_section"] is True
+    assert theme["kicker_from_section"] is False
     assert theme["image_border"] is True
     assert theme["title_top"] < 1.1  # titles sit high on the page
 
@@ -31,7 +32,7 @@ def test_other_themes_keep_decorations():
         assert theme["kicker_from_section"] is False
 
 
-def test_kicker_directive_and_section_inheritance():
+def test_kicker_is_opt_in_only():
     md = """## 方法
 
 一段说明。
@@ -57,12 +58,12 @@ def test_kicker_directive_and_section_inheritance():
     deck = parse_markdown(md)
     slides = deck["slides"]
     assert [s["layout"] for s in slides] == ["section", "bullets", "section", "bullets"]
-    # explicit directive wins
+    # only a written directive produces a label
     assert slides[1]["kicker"] == "方法细节"
-    # everything else inherits the current section name
+    assert slides[3]["kicker"] == ""
+    # the chapter is still recorded, it is just not printed above the title
     assert slides[1]["section"] == "方法"
     assert slides[3]["section"] == "实验"
-    assert slides[3]["kicker"] == ""
 
 
 def test_h2_is_not_a_section_when_splitting_by_headings():
