@@ -191,6 +191,10 @@ class Renderer:
         top = self.px(shape.top) + self.px(tf.margin_top or 0)
         bottom = self.px(shape.top + shape.height) - self.px(tf.margin_bottom or 0)
         max_w = max(10, right - left)
+        # PowerPoint honours word_wrap=False by letting long lines run past the
+        # box; code blocks rely on that. Wrapping them here would draw a preview
+        # nobody will ever see in PowerPoint.
+        wrap_w = 10 ** 6 if tf.word_wrap is False else max_w
 
         lines: List = []
         auto_no = 0
@@ -210,7 +214,7 @@ class Renderer:
                 bullet = f"{auto_no}."
             start_idx = len(lines)
             hang = self.indent_px(p) if bullet else 0.0
-            avail = max_w - hang
+            avail = wrap_w - hang
             wrapped = False
             for r in p.runs:
                 txt = r.text
@@ -240,7 +244,7 @@ class Renderer:
                 bf = self.font("Segoe UI", max(6, int(round(size_pt * EMU_PER_PT * self.scale))), True, False, False)
                 lines[start_idx][0].insert(0, (bullet + " ", bf, (120, 120, 120, 255)))
 
-        total_h = sum(l[1] for l in lines)
+        total_h = sum(row[1] for row in lines)
         anchor = tf.vertical_anchor
         y = top
         if anchor == MSO_ANCHOR.MIDDLE:

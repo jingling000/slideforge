@@ -822,7 +822,11 @@ class DeckBuilder:
         lines = (block.get("code") or "").split("\n") or [""]
         pad_x, pad_y = 0.28, 0.22
         longest = max((text_width_em(ln, False) for ln in lines), default=10.0)
-        width_limit = (w - 2 * pad_x) * 72.0 / max(longest * 0.60, 1.0)
+        # ``longest`` is already in em, so the size that just fits is width/em.
+        # The old "× 0.60" assumed a fixed 0.6 em per character, which is fine for
+        # ASCII code but shrinks nothing for CJK comments (1.0 em each) — those
+        # lines then ran off the right edge of the panel.
+        width_limit = (w - 2 * pad_x) * 72.0 / max(longest, 1.0)
         height_limit = (max(h, 0.8) - 2 * pad_y) * 72.0 / max(len(lines) * 1.42, 1.0)
         code_size = max(8.0, min(width_limit, height_limit, 21.0, self.sizes["code"] * 1.7))
         line_h = code_size * 1.42 / 72.0
