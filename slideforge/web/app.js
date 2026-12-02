@@ -193,19 +193,32 @@
     );
   }
 
+  // monospace advance, in em: every ASCII glyph is the same width (0.6 em covers
+  // Courier / Liberation / DejaVu, the faces a browser falls back to), CJK is full
+  // width. Sizing by line count alone let long comment lines run past the panel.
+  function codeLineEm(text) {
+    let w = 0;
+    for (const ch of text) w += ch.codePointAt(0) >= 0x2e80 ? 1 : 0.6;
+    return w;
+  }
+
   function codeBlockHTML(block, theme, maxHeight) {
-    const size = Math.min(sz(theme, "code", 12.5) * 1.55, 26);
+    const src = block.code || "";
+    const longest = Math.max(10, ...src.split("\n").map(codeLineEm));
+    const avail = CW - 48 - 18; // panel padding + the gutter the pptx keeps
+    // 10.7px ≈ 8pt, the same floor the builder uses; below that code is unreadable
+    const size = Math.max(10.7, Math.min(sz(theme, "code", 12.5) * 1.55, 26, avail / longest));
     const lang = (block.lang || "").toLowerCase();
-    let body = esc(block.code || "");
+    let body = esc(src);
     if (window.hljs && lang && lang !== "text") {
       try {
-        const res = window.hljs.highlight(block.code || "", { language: lang, ignoreIllegals: true });
+        const res = window.hljs.highlight(src, { language: lang, ignoreIllegals: true });
         body = res.value;
       } catch (e) {
         /* keep escaped source */
       }
     }
-    const lines = (block.code || "").split("\n").length;
+    const lines = src.split("\n").length;
     const natural = lines * size * 1.45 + 40;
     const height = maxHeight ? Math.min(maxHeight, natural) : natural;
     return `<div class="s-code" style="height:${px(height)};--sf-code-size:${px(size)}">
