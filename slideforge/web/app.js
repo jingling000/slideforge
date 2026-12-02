@@ -37,6 +37,8 @@
     files: [],
     active: 0,
     busy: false,
+    llmConfigured: false,
+    undoContent: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -131,7 +133,6 @@
 
   function titleBlock(slide, theme, opts = {}) {
     const inlines = slide.title || [];
-    if (!inlines.length) return { html: "", bottom: TOP_Y - 12 };
     const size = opts.size || sz(theme, "title", 30);
     const titleTop = (theme.title_top != null ? theme.title_top : 0.62) * IN;
     let html = "";
@@ -144,6 +145,8 @@
       )};height:${px(Math.max(32.6, kSize * 2.6))};line-height:${px(Math.max(32.6, kSize * 2.6))}">${esc(kick)}</div>`;
       top += Math.max(0.34 * IN, kSize * 2.6);
     }
+    // a continuation page has no heading of its own — only the section label
+    if (!inlines.length) return { html, bottom: top };
     html += `<div class="s-title" style="left:${px(MX)};top:${px(top)};width:${px(CW)};font-size:${px(size)}">${inlineHTML(
       inlines,
       size
@@ -788,6 +791,96 @@
     el._t = setTimeout(() => (el.hidden = true), 2800);
   }
 
+  /* ------------------------------------------------------------ condense */
+  const LLM_STORE = "slideforge.llm";
+
+  function llmSettings() {
+    try {
+      return JSON.parse(localStorage.getItem(LLM_STORE) || "{}") || {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveLlmSettings(obj) {
+    try {
+      localStorage.setItem(LLM_STORE, JSON.stringify(obj));
+    } catch (e) {
+      /* private mode: the key simply lives in memory for this tab */
+    }
+  }
+
+  function openLlmModal() {
+    if (state.mode !== "md") {
+      toast("压缩长文只支持 Markdown 稿", true);
+      return;
+    }
+    if (!editor.value.trim()) {
+      toast("先写点内容吧", true);
+      return;
+    }
+    const s = llmSettings();
+    $("llmKey").value = s.key || "";
+    $("llmBase").value = s.base || "";
+    $("llmModel").value = s.model || "";
+    $("llmChars").value = s.chars || 120;
+    $("llmError").textContent = "";
+    $("llmModal").hidden = false;
+    setTimeout(() => $("llmKey").focus(), 30);
+  }
+
+  function closeLlmModal() {
+    $("llmModal").hidden = true;
+  }
+
+  async function runCondense() {
+    const key = $("llmKey").value.trim();
+    const base = $("llmBase").value.trim();
+    const model = $("llmModel").value.trim();
+    const chars = parseInt($("llmChars").value, 10) || 120;
+    if (!key && !state.llmConfigured) {
+      $("llmError").textContent = "请先填一个 API Key";
+      return;
+    }
+    saveLlmSettings({ key, base, model, chars });
+
+    const btn = $("llmRun");
+    btn.disabled = true;
+    btn.textContent = "压缩中…";
+    $("llmError").textContent = "";
+    try {
+      const res = await fetch("/api/condense", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content: editor.value,
+          max_chars: chars,
+          api_key: key,
+          base_url: base,
+          model,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!data.changed) {
+        $("llmError").textContent =
+          (data.warnings && data.warnings[0]) || `没有超过 ${chars} 字的段落，可以把字数调小再试`;
+        return;
+      }
+      state.undoContent = editor.value;
+      editor.value = data.content;
+      $("undoCondense").hidden = false;
+      closeLlmModal();
+      preview();
+      toast(`已概括 ${data.changed} 段，可撤销`);
+    } catch (err) {
+      $("llmError").textContent = err.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "开始压缩";
+    }
+  }
+
   /* ------------------------------------------------------------ lightbox */
   function openLightbox(index) {
     if (!state.deck) return;
@@ -889,6 +982,9 @@
   /* ---------------------------------------------------------------- init */
   function bind() {
     editor.addEventListener("input", () => {
+      // once the user edits, the condense snapshot is stale
+      state.undoContent = null;
+      $("undoCondense").hidden = true;
       updateDocMeta();
       schedulePreview();
     });
@@ -929,6 +1025,21 @@
       editor.focus();
     });
     $("exportBtn").addEventListener("click", exportPptx);
+
+    $("condenseBtn").addEventListener("click", openLlmModal);
+    $("llmCancel").addEventListener("click", closeLlmModal);
+    $("llmRun").addEventListener("click", runCondense);
+    $("llmModal").addEventListener("click", (e) => {
+      if (e.target === $("llmModal")) closeLlmModal();
+    });
+    $("undoCondense").addEventListener("click", () => {
+      if (state.undoContent == null) return;
+      editor.value = state.undoContent;
+      state.undoContent = null;
+      $("undoCondense").hidden = true;
+      preview();
+      toast("已恢复压缩前的稿子");
+    });
 
     const dz = $("dropzone");
     const fi = $("fileInput");
@@ -972,7 +1083,13 @@
     });
     document.addEventListener("keydown", (e) => {
       if ($("lightbox").hidden) return;
-      if (e.key === "Escape") closeLightbox();
+      if (e.key === "Escape") {
+        if (!$("llmModal").hidden) {
+          closeLlmModal();
+          return;
+        }
+        closeLightbox();
+      }
       if (e.key === "ArrowLeft") $("lbPrev").click();
       if (e.key === "ArrowRight") $("lbNext").click();
     });
@@ -1005,6 +1122,13 @@
       paintThemePicker();
     } catch (e) {
       /* offline: keep defaults */
+    }
+    try {
+      const res = await fetch("/api/condense/config");
+      const cfg = await res.json();
+      state.llmConfigured = !!cfg.configured;
+    } catch (e) {
+      /* older server: the button still works with a key typed in the dialog */
     }
     await loadSample();
     updateDocMeta();

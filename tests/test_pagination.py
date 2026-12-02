@@ -56,11 +56,15 @@ def test_many_images_are_split_not_dropped(tmp_path):
 
 def test_long_section_splits_into_continuation_pages():
     para = "这是一段很长的说明文字，" * 22
-    md = f"# 长文\n\n## 说明\n\n" + "\n\n".join([para] * 4)
+    md = "# 长文\n\n## 说明\n\n" + "\n\n".join([para] * 4)
     deck = parse_markdown(md)
 
     assert len(deck["slides"]) > 2
-    assert deck["slides"][-1]["title_text"].endswith("（续）")
+    titles = [s["title_text"] for s in deck["slides"]]
+    # the heading appears once; the pages it spills onto have none
+    assert titles.count("说明") == 1
+    assert titles.count("") >= 1
+    assert deck["slides"][-1]["continued"] is True
 
 
 def test_text_before_an_image_keeps_its_order():

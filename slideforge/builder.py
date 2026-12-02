@@ -11,13 +11,12 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
 
+from .assets import AssetResolver
 from .highlight import tokenize
 from .mathrender import MathRenderer
 from .metrics import default_measurer
-from .assets import AssetResolver
 from .pptx_kit import (
     ALIGN,
-    ANCHOR,
     add_line,
     add_picture_fit,
     add_rect,
@@ -158,7 +157,7 @@ class DeckBuilder:
             try:
                 fill = slide.background.fill
                 fill.solid()
-                from .utils import hex_to_pptx_rgb, mix
+                from .utils import hex_to_pptx_rgb
 
                 fill.fore_color.rgb = hex_to_pptx_rgb(bg, colors["bg"])
                 self._bg_is_gradient = False
@@ -216,16 +215,17 @@ class DeckBuilder:
     # ------------------------------------------------------------------
     def _title(self, slide, ast, *, size: Optional[float] = None, underline: Optional[bool] = None) -> float:
         inlines = ast.get("title") or []
-        if not inlines:
-            return 0.0
-        if underline is None:
-            underline = self.title_rule
         size = size or self.sizes["title"]
         top = self.title_top
         kicker = self._kicker_text(ast)
         if kicker:
             self._draw_kicker(slide, kicker, top)
             top += max(0.34, self.sizes.get("kicker", 10.5) * 2.6 / 72.0)
+        if not inlines:
+            # continuation page: section label only, no repeated heading
+            return top
+        if underline is None:
+            underline = self.title_rule
         text = plain_text(inlines)
         lines = self.measurer.width_em(text, self.fonts["title"], True) / max(1.0, self.measurer.capacity_em(CONTENT_W, size))
         lines = max(1, math.ceil(lines - 0.02))
@@ -1300,7 +1300,7 @@ class DeckBuilder:
             self._draw_image(slide, img, x + c * (cw + gap), y + r * (ch + gap), cw, ch)
 
     def _layout_image(self, slide, ast) -> None:
-        bottom = self._title(slide, ast) if ast.get("title") else 0.8
+        bottom = self._title(slide, ast)  # keeps the section label on continuation pages
         y = max(BODY_Y, bottom + self.body_gap)
         h = SLIDE_H - y - 0.8
         imgs = [b for b in ast.get("blocks") or [] if b["type"] == "image"]
@@ -1356,8 +1356,7 @@ class DeckBuilder:
     def _layout_quote(self, slide, ast) -> None:
         blocks = ast.get("blocks") or []
         quotes = [b for b in blocks if b["type"] == "quote"]
-        if ast.get("title"):
-            self._title(slide, ast, underline=False)
+        self._title(slide, ast, underline=False)
         y = 2.3
         h = SLIDE_H - y - 1.4
         for q in quotes:

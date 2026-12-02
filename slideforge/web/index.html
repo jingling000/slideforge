@@ -43,6 +43,7 @@
       <div class="actions">
         <button class="btn ghost" id="sampleBtn" title="载入示例">示例</button>
         <button class="btn ghost" id="clearBtn" title="清空编辑器">清空</button>
+        <button class="btn ghost" id="condenseBtn" title="把过长的段落改写成要点">压缩长文</button>
         <button class="btn primary" id="exportBtn">
           <span id="exportLabel">生成 PPTX</span>
         </button>
@@ -75,6 +76,7 @@
 
         <div class="pane-foot">
           <div class="status" id="status">就绪</div>
+          <button class="btn tiny" id="undoCondense" hidden>撤销压缩</button>
           <div class="hint" id="editorHint">用 <code>---</code> 分页 · <code>$$…$$</code> 写公式 · <code>&lt;!-- layout: code --&gt;</code> 指定版式</div>
         </div>
       </section>
@@ -94,6 +96,43 @@
         <div class="warnings" id="warnings" hidden></div>
       </section>
     </main>
+
+    <div class="modal" id="llmModal" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="llmTitle">
+        <h2 id="llmTitle">用大模型压缩长文</h2>
+        <p class="modal-note">
+          把每段超过设定字数的文字改写成 2–4 条要点，直接替换编辑器里的稿子，可以再改。
+          代码块、表格、图片、公式和列表不会动。
+        </p>
+        <label class="field">
+          <span>API Key</span>
+          <input id="llmKey" type="password" autocomplete="off" placeholder="在 open.bigmodel.cn 创建，只存在本机浏览器" />
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>接口地址</span>
+            <input id="llmBase" type="text" placeholder="https://open.bigmodel.cn/api/paas/v4" />
+          </label>
+          <label class="field">
+            <span>模型</span>
+            <input id="llmModel" type="text" placeholder="glm-4.7-flash" />
+          </label>
+        </div>
+        <label class="field">
+          <span>超过多少字才压缩</span>
+          <input id="llmChars" type="number" min="40" step="10" value="120" />
+        </label>
+        <p class="modal-tip">
+          默认的 <code>glm-4.7-flash</code> 目前免费。也可以填任何 OpenAI 兼容服务：Ollama 填
+          <code>http://127.0.0.1:11434/v1</code>，模型名照它的列表写。
+        </p>
+        <div class="modal-foot">
+          <span class="modal-error" id="llmError"></span>
+          <button class="btn ghost" id="llmCancel" type="button">取消</button>
+          <button class="btn primary" id="llmRun" type="button">开始压缩</button>
+        </div>
+      </div>
+    </div>
 
     <div class="lightbox" id="lightbox" hidden>
       <button class="lightbox-close" id="lbClose" aria-label="关闭">×</button>

@@ -6,7 +6,7 @@ from pptx.oxml.ns import qn
 
 from slideforge.builder import build_deck
 from slideforge.parser import parse_markdown
-from slideforge.themes import STYLE_PRESETS, get_theme, resolve_style, style_summary, theme_summary
+from slideforge.themes import get_theme, resolve_style, style_summary, theme_summary
 
 
 def _build(md: str, theme: str = "thesis", base_dir: str = "."):

@@ -10,7 +10,7 @@ Mapping in one breath:
 
 * ``beamer``        every ``frame`` becomes a slide, ``\\section`` a divider
 * ``article``       every ``\\section`` / ``\\subsection`` becomes a slide,
-                    long sections are split into "（续）" pages
+                    long sections spill onto pages without a repeated heading
 * lists            ``itemize`` / ``enumerate`` / ``description`` (nested too)
 * tables           ``tabular`` / ``longtable`` -> pipe tables (booktabs style)
 * figures          ``figure`` + ``\\includegraphics`` -> image block + caption
@@ -1160,9 +1160,6 @@ def _chunk(blocks: Sequence[Block], limit_chars: int = 820, limit_blocks: int = 
 
 def _article_slides(body: str, ctx: _Ctx, meta: Dict[str, str]) -> List[str]:
     chunks: List[str] = []
-    sample = (meta.get("title", "") or "") + (meta.get("subtitle", "") or "") + body[:400]
-    cont = "（续）" if _has_cjk(sample) else " (cont.)"
-
     # abstract first, as its own intro slide
     m = re.search(r"\\begin\{abstract\}", body)
     if m:
@@ -1183,7 +1180,7 @@ def _article_slides(body: str, ctx: _Ctx, meta: Dict[str, str]) -> List[str]:
             blocks = _blocks(raw, ctx)
             for idx, page in enumerate(_chunk(blocks)):
                 head = "概述" if _has_cjk(raw) else "Overview"
-                chunks.append(_slide_md(head + (cont if idx else ""), page, ctx=ctx))
+                chunks.append(_slide_md(head if idx == 0 else "", page, ctx=ctx))
             continue
 
         subs = _split_sections(raw, "subsection") if "\\subsection" in raw else [{"title": "", "raw": raw}]
@@ -1194,7 +1191,7 @@ def _article_slides(body: str, ctx: _Ctx, meta: Dict[str, str]) -> List[str]:
         if real_subs:
             if lead_blocks:
                 for idx, page in enumerate(_chunk(lead_blocks)):
-                    chunks.append(_slide_md(sections_title + (cont if idx else ""), page, ctx=ctx))
+                    chunks.append(_slide_md(sections_title if idx == 0 else "", page, ctx=ctx))
             else:
                 chunks.append(_slide_md(sections_title, [], layout="section"))
             for sub in real_subs:
@@ -1204,8 +1201,9 @@ def _article_slides(body: str, ctx: _Ctx, meta: Dict[str, str]) -> List[str]:
                     continue
                 for idx, page in enumerate(_chunk(blocks)):
                     chunks.append(
+                        # a continuation page keeps the section label only
                         _slide_md(
-                            sub_title + (cont if idx else ""),
+                            sub_title if idx == 0 else "",
                             page,
                             kicker=sections_title,
                             ctx=ctx,
@@ -1214,7 +1212,7 @@ def _article_slides(body: str, ctx: _Ctx, meta: Dict[str, str]) -> List[str]:
         else:
             blocks = _blocks(raw, ctx)
             for idx, page in enumerate(_chunk(blocks)):
-                chunks.append(_slide_md(sections_title + (cont if idx else ""), page, ctx=ctx))
+                chunks.append(_slide_md(sections_title if idx == 0 else "", page, ctx=ctx))
     return chunks
 
 

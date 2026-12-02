@@ -35,8 +35,8 @@ class TextMeasurer:
         if self._font_ok and key not in self._tried:
             self._tried.add(key)
             try:
-                from PIL import ImageFont
                 from matplotlib import font_manager
+                from PIL import ImageFont
 
                 path = font_manager.findfont(
                     font_manager.FontProperties(family=family, weight="bold" if bold else "normal"),

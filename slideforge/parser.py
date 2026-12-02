@@ -691,14 +691,6 @@ def _paginate_blocks(blocks: Sequence[Dict[str, Any]]) -> List[List[Dict[str, An
     return pages
 
 
-def _cont_title(title: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Title of a page that continues the previous one ("" when there was none)."""
-    if not plain_text(title).strip():
-        return [dict(seg) for seg in title]
-    suffix = "（续）" if _CJK_RE.search(plain_text(title)) else " (cont.)"
-    return [dict(seg) for seg in title] + [{"type": "text", "text": suffix}]
-
-
 def _paginate_slides(slides: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Split slides whose content cannot fit into follow-up pages."""
     out: List[Dict[str, Any]] = []
@@ -716,7 +708,11 @@ def _paginate_slides(slides: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             clone = dict(slide)
             clone["blocks"] = page_blocks
             if i:
-                clone["title"] = _cont_title(slide.get("title") or [])
+                # a page that only continues the previous one carries no heading:
+                # the running title belongs to the section, not to every page
+                clone["title"] = []
+                clone["title_text"] = ""
+                clone["continued"] = True
                 clone["notes"] = ""
                 clone["h2_section"] = False
             out.append(clone)

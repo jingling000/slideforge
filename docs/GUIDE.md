@@ -344,6 +344,47 @@ slideforge parse 报告.docx -o 报告.json      # 看看它转成了什么
 
 ---
 
+## 内容太长怎么办
+
+一页 16:9 大约放得下两百多字。一份报告直接丢进来，一页常常塞不下六百字。两条路：
+
+**让它自动分页（默认）**：内容超出一页就接着往下排。第二页起**不再重复标题**，只保留左上角的章节小字——标题属于这一节，不属于每一页。
+
+**先压缩再排**：把过长的段落改写成要点，再生成。
+
+工作台里点右上角「压缩长文」，填一个 API Key，点「开始压缩」。结果直接替换编辑器里的稿子，可以继续改；状态栏旁的「撤销压缩」能还原。
+
+命令行：
+
+```bash
+slideforge condense 稿件.md                # -> 稿件.short.md
+slideforge condense 报告.docx -o 报告.md    # Word 先转 Markdown 再压缩
+slideforge build 稿件.md --condense        # 只影响这次生成，不动源文件
+```
+
+默认用智谱的 `glm-4.7-flash`，目前免费，在 [open.bigmodel.cn](https://open.bigmodel.cn) 注册后创建 Key。也可以放进环境变量：
+
+```bash
+export SLIDEFORGE_LLM_KEY=...
+export SLIDEFORGE_LLM_BASE=https://open.bigmodel.cn/api/paas/v4   # 可换
+export SLIDEFORGE_LLM_MODEL=glm-4.7-flash                         # 可换
+```
+
+任何 OpenAI 兼容服务都能接，比如本机 Ollama：
+
+```bash
+slideforge condense 稿件.md --base-url http://127.0.0.1:11434/v1 --model qwen3:8b
+```
+
+规则：
+
+- 只改「超过 `--max-chars`（默认 120）字的普通段落」，每段改成 2–4 条要点；
+- 代码块、表格、图片、公式、引用、已有的列表一律不动，frontmatter 也不动；
+- 没配 Key 时会明确提示，不会静默失败；
+- 模型返回的内容只当作文字替换，不会改动文档结构。
+
+---
+
 ## JSON / YAML 输入
 
 适合「用脚本批量生成 PPT」的场景：

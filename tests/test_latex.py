@@ -178,9 +178,9 @@ def test_article_long_section_is_split():
     paragraphs = "\n\n".join("这是一段用于测试自动分页的正文，长度大约三十个字符。" for _ in range(12))
     tex = "\\documentclass{article}\n\\title{T}\n\\begin{document}\n\\section{Long}\n" + paragraphs + "\n\\end{document}\n"
     deck = parse_latex(tex, "long.tex")
-    titles = [s["title_text"] for s in deck["slides"] if s["title_text"].startswith("Long")]
-    assert len(titles) >= 2
-    assert titles[1].endswith("（续）")
+    assert any(s["title_text"] == "Long" for s in deck["slides"])
+    # the heading is printed once; the pages it spills onto carry no heading
+    assert sum(1 for s in deck["slides"] if s["title_text"] == "") >= 1
 
 
 def test_code_listing_language_and_caption():

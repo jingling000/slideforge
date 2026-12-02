@@ -18,8 +18,10 @@ from pydantic import BaseModel
 from . import __version__
 from .assets import embed_data_uris
 from .builder import build_deck
+from .condense import DEFAULT_MAX_CHARS, condense_markdown
 from .docx import docx_to_markdown
 from .latex import demo_latex
+from .llm import DEFAULT_BASE_URL, DEFAULT_MODEL, LlmConfig, LlmError
 from .parser import DECK_SAMPLE, ParseError, parse_any, parse_docx
 from .themes import DEFAULT_THEME_NAME, THEME_ORDER, load_theme, resolve_style, style_summary, theme_summary
 
@@ -112,7 +114,12 @@ def _parse(content: str, filename: str, base_dir: str, path: Optional[str] = Non
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"ok": True, "version": __version__, "themes": list(THEME_ORDER)}
+    return {
+        "ok": True,
+        "version": __version__,
+        "themes": list(THEME_ORDER),
+        "llm": {"configured": LlmConfig.from_env() is not None, "default_model": DEFAULT_MODEL},
+    }
 
 
 @app.get("/api/themes")
@@ -139,6 +146,56 @@ async def import_docx(file: UploadFile = File(...)) -> dict:
         raise HTTPException(status_code=422, detail=f"读取 Word 失败：{exc}")
     stem = Path(file.filename or "deck.docx").stem or "deck"
     return {"content": markdown, "filename": f"{stem}.md", "warnings": warnings}
+
+
+class CondenseRequest(BaseModel):
+    content: str = ""
+    max_chars: int = DEFAULT_MAX_CHARS
+    api_key: str = ""
+    base_url: str = ""
+    model: str = ""
+
+
+@app.get("/api/condense/config")
+def condense_config() -> dict:
+    """What the workbench needs to explain the feature before the first click."""
+    env = LlmConfig.from_env()
+    return {
+        "configured": env is not None,
+        "base_url": DEFAULT_BASE_URL,
+        "model": DEFAULT_MODEL,
+        "max_chars": DEFAULT_MAX_CHARS,
+    }
+
+
+@app.post("/api/condense")
+def condense(req: CondenseRequest) -> dict:
+    """Rewrite over-long paragraphs as bullet points, on the Markdown itself."""
+    if not req.content.strip():
+        raise HTTPException(status_code=400, detail="内容为空")
+    config = LlmConfig.from_env()
+    if req.api_key.strip():
+        # a key typed in the workbench wins; it is never written to disk
+        config = LlmConfig(
+            api_key=req.api_key.strip(),
+            base_url=(req.base_url or DEFAULT_BASE_URL).strip(),
+            model=(req.model or DEFAULT_MODEL).strip(),
+        )
+    if config is None:
+        raise HTTPException(
+            status_code=400,
+            detail="还没有配置模型：点「压缩长文」旁的设置填一个 API Key（智谱 glm-4.7-flash 免费）",
+        )
+    try:
+        result = condense_markdown(req.content, config, max_chars=max(40, req.max_chars))
+    except LlmError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {
+        "content": result.markdown,
+        "changed": result.changed,
+        "skipped": result.skipped,
+        "warnings": result.warnings,
+    }
 
 
 @app.post("/api/preview")

@@ -155,6 +155,7 @@ def test_h2_with_real_content_is_not_a_divider():
 
 def _rule_widths(theme: dict):
     from pptx.enum.shapes import MSO_SHAPE_TYPE
+
     from slideforge.builder import CONTENT_W, build_deck  # noqa: F401
 
     deck = parse_markdown("---\ncover: false\n---\n# 标题\n\n正文。\n")

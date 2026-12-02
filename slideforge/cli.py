@@ -12,8 +12,11 @@ from typing import List, Optional
 
 from . import __version__
 from .builder import build_deck
+from .condense import DEFAULT_MAX_CHARS, condense_markdown
+from .docx import docx_to_markdown
 from .latex import demo_latex
-from .parser import DECK_SAMPLE, LEGACY_DOC_EXT, ParseError, parse_file
+from .llm import DEFAULT_BASE_URL, DEFAULT_MODEL, LlmConfig, LlmError
+from .parser import DECK_SAMPLE, LEGACY_DOC_EXT, ParseError, parse_any, parse_file
 from .themes import (
     DEFAULT_THEME_NAME,
     STYLE_PRESETS,
@@ -33,6 +36,48 @@ def _load_deck(path: str, keep_markdown: bool = False) -> dict:
     if p.suffix.lower() in LEGACY_DOC_EXT:
         raise ParseError("旧版 .doc 不支持，请在 Word 里「另存为 .docx」后重试")
     return parse_file(path, keep_markdown=keep_markdown)
+
+
+CONDENSE_EXT = (".md", ".markdown", ".mdx", ".txt", ".docx")
+
+
+def _llm_config(args: argparse.Namespace) -> Optional[LlmConfig]:
+    key = (getattr(args, "api_key", None) or "").strip()
+    if key:
+        return LlmConfig(
+            api_key=key,
+            base_url=(getattr(args, "base_url", None) or DEFAULT_BASE_URL).strip(),
+            model=(getattr(args, "model", None) or DEFAULT_MODEL).strip(),
+        )
+    return LlmConfig.from_env()
+
+
+def _condense_file(args: argparse.Namespace, path: str):
+    """Return ``(markdown, result)`` after shortening, or ``None`` on failure."""
+    config = _llm_config(args)
+    if config is None:
+        print(
+            "概括需要一个大模型 API Key：设置环境变量 SLIDEFORGE_LLM_KEY，或加 --api-key。\n"
+            "智谱的 glm-4.7-flash 目前免费，注册后即可创建：https://open.bigmodel.cn",
+            file=sys.stderr,
+        )
+        return None
+
+    p = Path(path)
+    ext = p.suffix.lower()
+    if ext not in CONDENSE_EXT:
+        print(f"概括目前支持 {' / '.join(CONDENSE_EXT)}，不支持 {ext}", file=sys.stderr)
+        return None
+    text = docx_to_markdown(p.read_bytes())[0] if ext == ".docx" else p.read_text(encoding="utf-8-sig")
+
+    try:
+        result = condense_markdown(text, config, max_chars=args.max_chars)
+    except LlmError as exc:
+        print(f"概括失败：{exc}", file=sys.stderr)
+        return None
+    for warning in result.warnings:
+        print(f"   ⚠️  {warning}")
+    return result.markdown, result
 
 
 def _utf8_console() -> None:
@@ -55,7 +100,13 @@ def _utf8_console() -> None:
 def cmd_build(args: argparse.Namespace) -> int:
     base_dir = str(Path(args.input).resolve().parent)
     try:
-        deck = _load_deck(args.input)
+        if getattr(args, "condense", False):
+            condensed = _condense_file(args, args.input)
+            if condensed is None:
+                return 2
+            deck = parse_any(condensed[0], args.input)
+        else:
+            deck = _load_deck(args.input)
     except ParseError as exc:
         print(f"解析失败：{exc}", file=sys.stderr)
         return 2
@@ -108,6 +159,27 @@ def cmd_parse(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_condense(args: argparse.Namespace) -> int:
+    condensed = _condense_file(args, args.input)
+    if condensed is None:
+        return 2
+    markdown, result = condensed
+    src = Path(args.input)
+    if args.output:
+        out = Path(args.output)
+    elif src.suffix.lower() == ".docx":
+        out = src.with_suffix(".md")
+    else:
+        out = src.with_name(src.stem + ".short" + src.suffix)
+    if out.parent and not out.parent.exists():
+        out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(markdown, encoding="utf-8")
+    print(f"✅ 已概括 {result.changed} 段 → {out}")
+    if result.changed == 0:
+        print(f"   没有超过 {args.max_chars} 字的段落，可以加 --max-chars 40 再试")
+    return 0
+
+
 def cmd_themes(args: argparse.Namespace) -> int:
     print("风格预设（--style）")
     for st in style_summary():
@@ -149,6 +221,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_llm_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--api-key", help="大模型 API Key（也可用环境变量 SLIDEFORGE_LLM_KEY）")
+    p.add_argument("--base-url", help=f"OpenAI 兼容接口地址，默认 {DEFAULT_BASE_URL}")
+    p.add_argument("--model", help=f"模型名，默认 {DEFAULT_MODEL}")
+    p.add_argument(
+        "--max-chars",
+        type=int,
+        default=DEFAULT_MAX_CHARS,
+        help="超过这个字数的段落才概括（默认 %(default)s）",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="slideforge",
@@ -176,7 +260,19 @@ def build_parser() -> argparse.ArgumentParser:
         default="auto",
         help="公式渲染引擎；auto 会在检测到 TeX 时使用 latex",
     )
+    b.add_argument(
+        "--condense",
+        action="store_true",
+        help="先用大模型把过长段落改写成要点，再排版（只影响这次生成，不改源文件）",
+    )
+    _add_llm_args(b)
     b.set_defaults(func=cmd_build)
+
+    cd = sub.add_parser("condense", help="把稿子里过长的段落改写成要点，输出一份较短的稿子")
+    cd.add_argument("input", help=".md / .markdown / .txt / .docx")
+    cd.add_argument("-o", "--output", help="输出文件（默认 原名.short.md；Word 默认 同名.md）")
+    _add_llm_args(cd)
+    cd.set_defaults(func=cmd_condense)
 
     pa = sub.add_parser("parse", help="只解析，输出中间 AST(JSON)，便于调试与二次开发")
     pa.add_argument("input")
