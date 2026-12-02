@@ -148,7 +148,7 @@
       )};height:${px(Math.max(32.6, kSize * 2.6))};line-height:${px(Math.max(32.6, kSize * 2.6))}">${esc(kick)}</div>`;
       top += Math.max(0.34 * IN, kSize * 2.6);
     }
-    // a continuation page has no heading of its own — only the section label
+    // no heading at all: the preamble of a note (split pages keep their title)
     if (!inlines.length) return { html, bottom: kick ? top : 0 };
     html += `<div class="s-title" style="left:${px(MX)};top:${px(top)};width:${px(CW)};font-size:${px(size)}">${inlineHTML(
       inlines,
