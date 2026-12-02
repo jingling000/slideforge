@@ -762,14 +762,14 @@ def _paginate_slides(slides: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         for i, page_blocks in enumerate(pages):
             clone = dict(slide)
             clone["blocks"] = page_blocks
+            # it took more than one page: this is a content page, not a divider
+            clone["h2_section"] = False
             if i:
-                # a page that only continues the previous one carries no heading:
-                # the running title belongs to the section, not to every page
-                clone["title"] = []
-                clone["title_text"] = ""
+                # the follow-up page repeats the same heading verbatim — a page
+                # turned over mid-section still has to say which section it is.
+                # No "（续）" suffix: it is the same title, not a new one.
                 clone["continued"] = True
                 clone["notes"] = ""
-                clone["h2_section"] = False
             out.append(clone)
     for i, slide in enumerate(out, start=1):
         slide["index"] = i

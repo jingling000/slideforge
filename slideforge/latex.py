@@ -1178,9 +1178,9 @@ def _article_slides(body: str, ctx: _Ctx, meta: Dict[str, str]) -> List[str]:
         if not sections_title:
             # content before the first \section: keep it as an "overview" page
             blocks = _blocks(raw, ctx)
-            for idx, page in enumerate(_chunk(blocks)):
-                head = "概述" if _has_cjk(raw) else "Overview"
-                chunks.append(_slide_md(head if idx == 0 else "", page, ctx=ctx))
+            head = "概述" if _has_cjk(raw) else "Overview"
+            for page in _chunk(blocks):
+                chunks.append(_slide_md(head, page, ctx=ctx))
             continue
 
         subs = _split_sections(raw, "subsection") if "\\subsection" in raw else [{"title": "", "raw": raw}]
@@ -1190,8 +1190,8 @@ def _article_slides(body: str, ctx: _Ctx, meta: Dict[str, str]) -> List[str]:
 
         if real_subs:
             if lead_blocks:
-                for idx, page in enumerate(_chunk(lead_blocks)):
-                    chunks.append(_slide_md(sections_title if idx == 0 else "", page, ctx=ctx))
+                for page in _chunk(lead_blocks):
+                    chunks.append(_slide_md(sections_title, page, ctx=ctx))
             else:
                 chunks.append(_slide_md(sections_title, [], layout="section"))
             for sub in real_subs:
@@ -1199,20 +1199,16 @@ def _article_slides(body: str, ctx: _Ctx, meta: Dict[str, str]) -> List[str]:
                 blocks = _blocks(sub["raw"], ctx)
                 if not blocks:
                     continue
-                for idx, page in enumerate(_chunk(blocks)):
+                for page in _chunk(blocks):
                     chunks.append(
-                        # a continuation page keeps the section label only
-                        _slide_md(
-                            sub_title if idx == 0 else "",
-                            page,
-                            kicker=sections_title,
-                            ctx=ctx,
-                        )
+                        # every page of the subsection carries its title, so a
+                        # page turned over mid-way still says where it is
+                        _slide_md(sub_title, page, kicker=sections_title, ctx=ctx)
                     )
         else:
             blocks = _blocks(raw, ctx)
-            for idx, page in enumerate(_chunk(blocks)):
-                chunks.append(_slide_md(sections_title if idx == 0 else "", page, ctx=ctx))
+            for page in _chunk(blocks):
+                chunks.append(_slide_md(sections_title, page, ctx=ctx))
     return chunks
 
 

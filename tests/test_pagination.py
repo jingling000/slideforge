@@ -61,10 +61,24 @@ def test_long_section_splits_into_continuation_pages():
 
     assert len(deck["slides"]) > 2
     titles = [s["title_text"] for s in deck["slides"]]
-    # the heading appears once; the pages it spills onto have none
-    assert titles.count("说明") == 1
-    assert titles.count("") >= 1
+    # every page of the section repeats the same heading, with no "（续）" suffix
+    assert titles.count("说明") == len(deck["slides"]) - 1
+    assert "" not in titles
     assert deck["slides"][-1]["continued"] is True
+    assert deck["slides"][-1]["title_text"] == "说明"
+
+
+def test_a_divider_that_overflows_becomes_content_pages():
+    para = "这是一段很长的说明文字，" * 22
+    md = "## 长节\n\n" + "\n\n".join([para] * 4) + "\n\n---\n\n## 下一节\n\n短句。\n"
+    deck = parse_markdown(md)
+
+    long_pages = [s for s in deck["slides"] if s["title_text"] == "长节"]
+    assert len(long_pages) > 1
+    # prose that no longer fits a divider is rendered as text, not as a big
+    # centred section page with the paragraph spilling off the slide
+    assert all(s["layout"] == "bullets" for s in long_pages)
+    assert next(s for s in deck["slides"] if s["title_text"] == "下一节")["layout"] == "section"
 
 
 def test_text_before_an_image_keeps_its_order():

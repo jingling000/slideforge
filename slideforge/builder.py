@@ -222,8 +222,8 @@ class DeckBuilder:
             self._draw_kicker(slide, kicker, top)
             top += max(0.34, self.sizes.get("kicker", 10.5) * 2.6 / 72.0)
         if not inlines:
-            # no heading: either a continuation page (section label only) or the
-            # preamble of a note, which has nothing at all above the text
+            # no heading at all: the preamble of a note, so the text starts at the
+            # top margin (a split-off page keeps its title, it never lands here)
             return top if kicker else 0.0
         if underline is None:
             underline = self.title_rule
@@ -1325,7 +1325,7 @@ class DeckBuilder:
             self._draw_image(slide, img, x + c * (cw + gap), y + r * (ch + gap), cw, ch)
 
     def _layout_image(self, slide, ast) -> None:
-        bottom = self._title(slide, ast)  # keeps the section label on continuation pages
+        bottom = self._title(slide, ast)  # a split-off page repeats the section title
         y = self._body_top(bottom)
         h = SLIDE_H - y - 0.8
         imgs = [b for b in ast.get("blocks") or [] if b["type"] == "image"]
