@@ -184,7 +184,7 @@ def condense(req: CondenseRequest) -> dict:
     if config is None:
         raise HTTPException(
             status_code=400,
-            detail="还没有配置模型：点「压缩长文」旁的设置填一个 API Key（智谱 glm-4.7-flash 免费）",
+            detail="还没有配置模型：点「精简长文」填一个 API Key（智谱 glm-4.7-flash 免费），精简是可选功能，不填也能正常生成",
         )
     try:
         result = condense_markdown(req.content, config, max_chars=max(40, req.max_chars))

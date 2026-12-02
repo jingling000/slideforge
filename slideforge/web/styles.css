@@ -227,6 +227,36 @@ body {
   gap: 8px;
   min-width: 240px;
   justify-content: flex-end;
+  align-items: center;
+}
+
+/* optional switch: condense long paragraphs before export (off by default) */
+.opt-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 9px;
+  background: var(--ui-bg-soft);
+  font-size: 13px;
+  color: var(--ui-text-soft);
+  cursor: pointer;
+  user-select: none;
+}
+
+.opt-row input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--ui-accent);
+  cursor: pointer;
+  margin: 0;
+  flex: none;
+}
+
+.opt-row:hover {
+  border-color: var(--ui-text-dim);
 }
 
 .btn {

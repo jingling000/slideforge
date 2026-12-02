@@ -36,6 +36,7 @@ _INLINE_MATH_RE = re.compile(r"(?<!\\)\$(?!\s)((?:\\.|[^$\\])+?)(?<!\s)\$")
 _SLIDE_SPLIT_RE = re.compile(r"^\s*(?:---+|\*\*\*+|___+)\s*$")
 _DIRECTIVE_RE = re.compile(r"<!--\s*([a-zA-Z_-]+)\s*:\s*(.*?)\s*-->", re.S)
 _COL_RE = re.compile(r"<!--\s*col\s*-->", re.I)
+_ATX_LINE_RE = re.compile(r"^(#{1,6})[ \t]+(\S.*?)[ \t]*$")
 
 # Word files are imported through slideforge.docx; everything else is text
 DOCX_EXT = (".docx",)
@@ -792,6 +793,7 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
 
     chunks = split_slides(body)
     by_headings = False
+    page_level = 0  # 0: pages are not split by headings, so there is no nesting
     # "###" also starts a page: a tutorial written as sections/subsections maps
     # to one page per subsection instead of piling everything on one slide
     levels: Tuple[int, ...] = (2,) if str(opts.get("split", "h3")).lower() in ("h2", "2") else (2, 3)
@@ -799,6 +801,7 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
         plan = None if opts.get("split") else heading_plan(body, have_title=bool(meta.get("title")))
         if plan:
             levels = plan["levels"]
+            page_level = plan["page_level"]
             deck_head = plan["deck"]
             if deck_head:
                 # the lone top heading titles the deck: take it out of the body so
@@ -816,12 +819,16 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
     bp = _BlockParser(md, store)
     warnings: List[str] = []
     slides: List[Dict[str, Any]] = []
+    # most recent heading text per level, so a nested page can say which chapter
+    # it belongs to ("3. 具体安装过程 | 1. 下载")
+    parents: Dict[int, str] = {}
 
     for idx, chunk in enumerate(chunks):
         layout = None
         notes = ""
         bg = None
         kicker = ""
+        crumb = ""
         clean_lines: List[str] = []
         for line in chunk.split("\n"):
             m = _DIRECTIVE_RE.search(line)
@@ -839,6 +846,8 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
                     bg = value
                 elif key in ("kicker", "eyebrow", "label"):
                     kicker = value
+                elif key in ("crumb", "chapter"):
+                    crumb = value
                 elif key == "col":
                     clean_lines.append("<!-- col -->")
                 elif key in ("caption", "fig", "table"):
@@ -849,9 +858,23 @@ def parse_markdown(text: str, **opts: Any) -> Dict[str, Any]:
 
         # A page carries its own heading only. The parent chapter used to be
         # repeated above it as a small label ("kicker"), which read as decoration
-        # rather than information — the title already says where you are. Write
-        # an explicit ``<!-- kicker: ... -->`` if a label is really wanted.
+        # rather than information. A page nested one level deeper instead says
+        # where it belongs in the title itself: "3. 具体安装过程 | 1. 下载".
         parsed = bp.parse_chunk("\n".join(clean_lines))
+        own_title = plain_text(parsed["title"])
+        if by_headings and page_level >= 2:
+            head = next((ln for ln in chunk.split("\n") if _ATX_LINE_RE.match(ln)), "")
+            m = _ATX_LINE_RE.match(head) if head else None
+            if m:
+                level = len(m.group(1))
+                for deeper in [lv for lv in parents if lv >= level]:
+                    del parents[deeper]
+                elders = [lv for lv in parents if lv < level]
+                if not crumb and level > page_level and elders:
+                    crumb = parents[max(elders)]
+                parents[level] = own_title
+        if crumb and own_title:
+            parsed["title"] = [{"type": "text", "text": f"{crumb} | ", "muted": True}] + parsed["title"]
         slide = {
             "index": len(slides) + 1,
             "layout": layout,

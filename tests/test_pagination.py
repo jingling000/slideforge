@@ -39,10 +39,44 @@ def test_nested_heading_is_a_page_of_its_own():
 """
     deck = parse_markdown(md)
     titles = [s["title_text"] for s in deck["slides"]]
-    assert "1. 下载" in titles and "2. 使用" in titles
-    page = next(s for s in deck["slides"] if s["title_text"] == "1. 下载")
-    # the parent chapter is not repeated as a small label above the title
+    # a page one level below the chapter says so in its own title
+    assert "安装 | 1. 下载" in titles and "安装 | 2. 使用" in titles
+    page = next(s for s in deck["slides"] if s["title_text"] == "安装 | 1. 下载")
+    # and the chapter is not printed again as a small label above it
     assert page["kicker"] == ""
+
+
+def test_chapter_is_not_a_breadcrumb_of_itself():
+    md = """# 笔记
+
+## 1. 起因
+
+起因正文。
+
+## 3. 具体安装过程
+
+概述。
+
+### 1. 下载
+
+下载正文。
+
+### 2. 安装
+
+安装正文。
+"""
+    deck = parse_markdown(md)
+    titles = [s["title_text"] for s in deck["slides"]]
+    assert "3. 具体安装过程" in titles, "the chapter keeps its own plain title"
+    assert titles.count("3. 具体安装过程 | 1. 下载") == 1
+    assert titles.count("3. 具体安装过程 | 2. 安装") == 1
+
+
+def test_flat_note_gets_no_breadcrumb():
+    """``#`` deck title + ``###`` pages has no chapter in between: nothing to prepend."""
+    md = "# 标题\n\n### 1. 调用模块\n\n正文。\n\n### 2. 定义函数\n\n正文。\n"
+    deck = parse_markdown(md)
+    assert [s["title_text"] for s in deck["slides"]][1:] == ["1. 调用模块", "2. 定义函数"]
 
 
 def test_many_images_are_split_not_dropped(tmp_path):

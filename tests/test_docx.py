@@ -148,9 +148,10 @@ def test_headings_become_pages(sample_docx: Path):
     md, _ = docx_to_markdown(sample_docx.read_bytes())
     assert "<!-- layout: section -->\n# 背景" in md
     assert "<!-- layout: section -->\n# 进展" in md
-    # the chapter name is not duplicated as a label above each page heading
+    # a page title inside a chapter carries the chapter as a crumb directive
     assert "<!-- kicker:" not in md
-    assert "\n# 数据" in md and "\n# 结论" in md
+    assert "<!-- crumb: 进展 -->\n# 数据" in md
+    assert "<!-- crumb: 进展 -->\n# 结论" in md
 
 
 def test_inline_formatting_and_lists(sample_docx: Path):
@@ -183,7 +184,7 @@ def test_parse_docx_builds_a_deck(sample_docx: Path):
     assert deck["source"] == "docx"
     titles = [s["title_text"] for s in deck["slides"]]
     assert titles[0] == "季度复盘"          # auto cover from front matter
-    assert "背景" in titles and "数据" in titles
+    assert "背景" in titles and "进展 | 数据" in titles
     assert deck["warnings"] == []
     assert "imported_markdown" not in deck["meta"]
 

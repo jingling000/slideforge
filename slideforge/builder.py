@@ -312,14 +312,15 @@ class DeckBuilder:
             run = p.add_run()
             run.text = seg.get("text", "")
             is_code = bool(seg.get("code"))
+            faded = bool(seg.get("muted"))  # breadcrumb in front of a title
             set_run_font(
                 run,
                 family=self.fonts["mono"] if is_code else font,
                 ea_family=self.fonts["ea"],
                 size_pt=(mono_size or size * 0.92) if is_code else size,
-                bold=bold or bool(seg.get("bold")),
+                bold=(bold or bool(seg.get("bold"))) and not faded,
                 italic=italic or bool(seg.get("italic")),
-                color=(code_color or self.colors["accent"]) if is_code else color,
+                color=self.colors["muted"] if faded else ((code_color or self.colors["accent"]) if is_code else color),
                 underline=bool(seg.get("link")),
             )
 

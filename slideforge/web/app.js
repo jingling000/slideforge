@@ -83,6 +83,8 @@
         if (seg.code) t = `<code class="inline-code" style="font-family:var(--mono);font-size:0.92em;color:var(--sf-accent)">${t}</code>`;
         if (seg.bold) t = `<strong>${t}</strong>`;
         if (seg.italic) t = `<em>${t}</em>`;
+        /* chapter breadcrumb in front of a page title: quieter than the title */
+        if (seg.muted) t = `<span style="color:var(--sf-muted);font-weight:400">${t}</span>`;
         if (seg.link) t = `<a href="${esc(seg.link)}" target="_blank" rel="noreferrer">${t}</a>`;
         out += t;
       } else if (seg.type === "math") {
@@ -646,11 +648,14 @@
 
   async function exportPptx() {
     if (state.busy) return;
-    const content = editor.value;
-    if (!content.trim()) {
+    if (!editor.value.trim()) {
       toast("先在左边写点内容吧", true);
       return;
     }
+    // opt-in only: the box is off by default and nothing leaves the machine
+    // unless the user ticks it
+    if ($("condenseOpt").checked && !(await autoCondense())) return;
+    const content = editor.value;
     state.busy = true;
     const btn = $("exportBtn");
     btn.disabled = true;
@@ -810,6 +815,7 @@
 
   /* ------------------------------------------------------------ condense */
   const LLM_STORE = "slideforge.llm";
+  const CONDENSE_OPT = "slideforge.condense";
 
   function llmSettings() {
     try {
@@ -863,7 +869,7 @@
 
     const btn = $("llmRun");
     btn.disabled = true;
-    btn.textContent = "压缩中…";
+    btn.textContent = "精简中…";
     $("llmError").textContent = "";
     try {
       const res = await fetch("/api/condense", {
@@ -894,7 +900,54 @@
       $("llmError").textContent = err.message;
     } finally {
       btn.disabled = false;
-      btn.textContent = "开始压缩";
+      btn.textContent = "立即精简";
+    }
+  }
+
+  /* The export-time condense is strictly opt-in: it runs only when the
+     「精简长文」 box is ticked, using the settings saved from the modal. */
+  async function autoCondense() {
+    if (state.mode !== "md") {
+      toast("精简只支持 Markdown 稿，已按原文生成", true);
+      return true;
+    }
+    const s = llmSettings();
+    if (!s.key && !state.llmConfigured) {
+      toast("勾了「生成前精简」，先填一次 API Key", true);
+      openLlmModal();
+      return false;
+    }
+    state.busy = true;
+    $("exportLabel").textContent = "精简中…";
+    try {
+      const res = await fetch("/api/condense", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content: editor.value,
+          max_chars: s.chars || 120,
+          api_key: s.key || "",
+          base_url: s.base || "",
+          model: s.model || "",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (data.changed) {
+        state.undoContent = editor.value;
+        editor.value = data.content;
+        $("undoCondense").hidden = false;
+        preview();
+        toast(`已概括 ${data.changed} 段，接着生成`);
+      }
+      return true;
+    } catch (err) {
+      // a failed condense must not block the export: fall back to the original
+      toast(`精简失败，已按原文生成：${err.message}`, true);
+      return true;
+    } finally {
+      state.busy = false;
+      $("exportLabel").textContent = "生成 PPTX";
     }
   }
 
@@ -1044,6 +1097,24 @@
     $("exportBtn").addEventListener("click", exportPptx);
 
     $("condenseBtn").addEventListener("click", openLlmModal);
+    // the export-time switch: remembered per browser, off until the user says so
+    const opt = $("condenseOpt");
+    try {
+      opt.checked = localStorage.getItem(CONDENSE_OPT) === "1";
+    } catch (e) {
+      opt.checked = false;
+    }
+    opt.addEventListener("change", () => {
+      try {
+        localStorage.setItem(CONDENSE_OPT, opt.checked ? "1" : "0");
+      } catch (e) {
+        /* private mode: applies to this tab only */
+      }
+      $("llmError").textContent =
+        opt.checked && !llmSettings().key && !state.llmConfigured
+          ? "开启后生成时会调用模型，先在下面填一个 API Key"
+          : "";
+    });
     $("llmCancel").addEventListener("click", closeLlmModal);
     $("llmRun").addEventListener("click", runCondense);
     $("llmModal").addEventListener("click", (e) => {

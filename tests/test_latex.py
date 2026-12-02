@@ -169,9 +169,10 @@ Done.
     assert titles[0] == ("cover", "A Paper")
     assert ("bullets", "Abstract") in titles
     assert ("section", "Method") in titles
-    assert ("bullets", "Message passing") in titles
-    method = next(s for s in deck["slides"] if s["title_text"] == "Message passing")
-    # no chapter label above the subsection heading — the title says it already
+    # a subsection page leads with its section
+    assert ("bullets", "Method | Message passing") in titles
+    method = next(s for s in deck["slides"] if s["title_text"] == "Method | Message passing")
+    # no chapter label above the heading — the title says it already
     assert method["kicker"] == ""
 
 

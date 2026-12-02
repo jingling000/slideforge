@@ -43,7 +43,7 @@
       <div class="actions">
         <button class="btn ghost" id="sampleBtn" title="载入示例">示例</button>
         <button class="btn ghost" id="clearBtn" title="清空编辑器">清空</button>
-        <button class="btn ghost" id="condenseBtn" title="把过长的段落改写成要点">压缩长文</button>
+        <button class="btn ghost" id="condenseBtn" title="精简长文（可选）：把过长的段落改写成要点">精简长文</button>
         <button class="btn primary" id="exportBtn">
           <span id="exportLabel">生成 PPTX</span>
         </button>
@@ -99,11 +99,15 @@
 
     <div class="modal" id="llmModal" hidden>
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="llmTitle">
-        <h2 id="llmTitle">用大模型压缩长文</h2>
+        <h2 id="llmTitle">精简长文（可选）</h2>
         <p class="modal-note">
           把每段超过设定字数的文字改写成 2–4 条要点，直接替换编辑器里的稿子，可以再改。
-          代码块、表格、图片、公式和列表不会动。
+          代码块、表格、图片、公式和列表不会动。<strong>默认关闭</strong>：不开就不会把稿子发给任何模型服务。
         </p>
+        <label class="opt-row">
+          <input type="checkbox" id="condenseOpt" />
+          <span>生成 PPTX 时先自动精简（默认关闭，可随时改）</span>
+        </label>
         <label class="field">
           <span>API Key</span>
           <input id="llmKey" type="password" autocomplete="off" placeholder="在 open.bigmodel.cn 创建，只存在本机浏览器" />
@@ -119,7 +123,7 @@
           </label>
         </div>
         <label class="field">
-          <span>超过多少字才压缩</span>
+          <span>超过多少字才精简</span>
           <input id="llmChars" type="number" min="40" step="10" value="120" />
         </label>
         <p class="modal-tip">
@@ -129,7 +133,7 @@
         <div class="modal-foot">
           <span class="modal-error" id="llmError"></span>
           <button class="btn ghost" id="llmCancel" type="button">取消</button>
-          <button class="btn primary" id="llmRun" type="button">开始压缩</button>
+          <button class="btn primary" id="llmRun" type="button">立即精简</button>
         </div>
       </div>
     </div>

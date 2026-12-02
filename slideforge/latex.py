@@ -1018,6 +1018,7 @@ def _slide_md(
     *,
     layout: str = "",
     kicker: str = "",
+    crumb: str = "",
     notes: str = "",
     subtitle: str = "",
     ctx: Optional[_Ctx] = None,
@@ -1029,6 +1030,8 @@ def _slide_md(
         lines.append(f"<!-- layout: {layout} -->")
     if kicker:
         lines.append(f"<!-- kicker: {kicker} -->")
+    if crumb:
+        lines.append(f"<!-- crumb: {crumb} -->")
     if notes:
         lines.append("<!-- notes: %s -->" % notes.replace("\n", " ").strip())
     if title:
@@ -1201,9 +1204,14 @@ def _article_slides(body: str, ctx: _Ctx, meta: Dict[str, str]) -> List[str]:
                     continue
                 for page in _chunk(blocks):
                     chunks.append(
-                        # every page of the subsection carries its own title; the
-                        # chapter name is not repeated as a small label above it
-                        _slide_md(sub_title, page, ctx=ctx)
+                        # a subsection page names its section first: "Method |
+                        # Message passing", so the page says where it belongs
+                        _slide_md(
+                            sub_title,
+                            page,
+                            crumb=sections_title if sub_title != sections_title else "",
+                            ctx=ctx,
+                        )
                     )
         else:
             blocks = _blocks(raw, ctx)
