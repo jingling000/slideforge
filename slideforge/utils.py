@@ -83,6 +83,31 @@ def text_width_em(text: str, bold: bool = False) -> float:
     return sum(char_width_em(c, bold) for c in text)
 
 
+#: advance width of one glyph in a listing font, in ``em``.
+#:
+#: Consolas (what PowerPoint/HWPs use when the text says ``Consolas``) advances
+#: 0.55 em, but every other common monospace face — Courier New, Liberation Mono,
+#: DejaVu Sans Mono, and therefore LibreOffice, WPS and browser previews — uses
+#: 0.60 em. Sizing listings for 0.55 made long comment lines end exactly on the
+#: panel edge in PowerPoint and run ~9% past it everywhere else, so plan for the
+#: wider face and let PowerPoint keep a comfortable right margin.
+MONO_CHAR_EM = 0.60
+
+
+def code_line_em(text: str) -> float:
+    """Advance width of one listing line, in ``em``.
+
+    Code is set in a monospace face, so *every* ASCII glyph — ``.``, ``(`` and
+    ``M`` alike — has the same advance. The heuristic table above is tuned for
+    prose, where a dot is much narrower than a capital; using it for code
+    under-estimated long comment lines by ~30% (and even an exact Consolas
+    measurement is 9% narrower than the fallback faces), which is why they ran
+    past the right edge of the panel. CJK comments use the full-width East-Asian
+    font, one em per glyph.
+    """
+    return sum(1.0 if ord(ch) >= 0x2E80 else MONO_CHAR_EM for ch in str(text))
+
+
 def _tokens(text: str) -> List[str]:
     """Split into wrap candidates: ASCII words, spaces, single CJK chars."""
     out: List[str] = []

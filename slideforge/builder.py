@@ -33,7 +33,7 @@ from .pptx_kit import (
     set_norm_autofit,
     set_run_font,
 )
-from .utils import mix, plain_text, text_width_em
+from .utils import code_line_em, mix, plain_text
 
 SLIDE_W = 13.3333
 SLIDE_H = 7.5
@@ -634,12 +634,11 @@ class DeckBuilder:
 
     def _code_font_size(self, block: Dict[str, Any], w: float, preferred: float) -> float:
         lines = (block.get("code") or "").split("\n") or [""]
-        longest = max((text_width_em(ln, False) for ln in lines), default=10)
+        longest = max((code_line_em(ln) for ln in lines), default=10)
         avail = max(1.0, w - 0.7)
         size = preferred
         if longest > 0:
-            max_size = avail * 72.0 / (longest * 0.62)
-            size = min(size, max(8.0, max_size))
+            size = min(size, max(8.0, avail * 72.0 / longest))
         return max(7.5, size)
 
     def _plan(
@@ -821,12 +820,14 @@ class DeckBuilder:
         colors = self.colors
         lines = (block.get("code") or "").split("\n") or [""]
         pad_x, pad_y = 0.28, 0.22
-        longest = max((text_width_em(ln, False) for ln in lines), default=10.0)
-        # ``longest`` is already in em, so the size that just fits is width/em.
-        # The old "× 0.60" assumed a fixed 0.6 em per character, which is fine for
-        # ASCII code but shrinks nothing for CJK comments (1.0 em each) — those
-        # lines then ran off the right edge of the panel.
-        width_limit = (w - 2 * pad_x) * 72.0 / max(longest, 1.0)
+        # every ASCII glyph has the same advance in a monospace face, so the line
+        # width is simply the glyph count — measuring it with the prose table
+        # (where a "." is half a capital) under-counted long comment lines by a
+        # third and let them run out of the panel.
+        longest = max((code_line_em(ln) for ln in lines), default=10.0)
+        # keep a visible gutter on the right: a listing that ends exactly on the
+        # box edge looks clipped the moment the renderer rounds a glyph advance
+        width_limit = (w - 2 * pad_x - 0.18) * 72.0 / max(longest, 1.0)
         height_limit = (max(h, 0.8) - 2 * pad_y) * 72.0 / max(len(lines) * 1.42, 1.0)
         code_size = max(8.0, min(width_limit, height_limit, 21.0, self.sizes["code"] * 1.7))
         line_h = code_size * 1.42 / 72.0
@@ -849,7 +850,9 @@ class DeckBuilder:
         )
         add_rect(slide, x, panel_y + 0.12, 0.05, max(0.2, panel_h - 0.24), fill=colors["accent"], alpha=0.55)
 
-        max_lines = max(1, int((panel_h - 2 * pad_y) / line_h))
+        # the panel was sized from the same line height, so a listing that exactly
+        # fits must not lose its last line to a rounding error
+        max_lines = max(1, int((panel_h - 2 * pad_y) / line_h + 0.02))
         show = list(lines[:max_lines])
         if len(lines) > max_lines:
             show[-1] = show[-1] + "  …"

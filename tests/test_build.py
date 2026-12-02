@@ -5,6 +5,7 @@ from pptx import Presentation
 from slideforge.builder import build_deck
 from slideforge.parser import DECK_SAMPLE, parse_markdown
 from slideforge.themes import THEME_ORDER, get_theme, load_theme
+from slideforge.utils import code_line_em
 
 
 @pytest.fixture(scope="module")
@@ -30,6 +31,25 @@ def test_all_themes_build(tmp_path, sample_deck, name):
     out = tmp_path / f"{name}.pptx"
     prs.save(str(out))
     assert len(Presentation(str(out)).slides) == len(sample_deck["slides"])
+
+
+def test_code_never_runs_out_of_its_panel():
+    long_comment = "# 这里以列表的形式举了两个例子，如果基因很多也可以读入基因列表文件再转为列表"
+    md = "# 长行\n\n```python\ngene_symbols = [\"CG2121\", \"Pdp1\"]  " + long_comment + "\nprint(gene_symbols)\n```\n"
+    deck = parse_markdown(md)
+    prs, _ = build_deck(deck, get_theme("academic"))
+
+    box = next(
+        s
+        for s in prs.slides[-1].shapes
+        if s.has_text_frame and s.text_frame.word_wrap is False and "gene_symbols" in s.text_frame.text
+    )
+    line = box.text_frame.paragraphs[0]
+    size = max(r.font.size.pt for r in line.runs)
+    # the widest line, measured with a monospace advance, must stop short of the
+    # box edge — the old prose table under-counted it and printed over the panel
+    need = code_line_em(line.text) * size
+    assert need <= box.width / 914400 * 72 - 6.0
 
 
 def test_math_slide_contains_pictures(tmp_path):

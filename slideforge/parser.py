@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from markdown_it import MarkdownIt
 
 from .metrics import default_measurer
-from .utils import plain_text, text_width_em
+from .utils import code_line_em, plain_text
 
 LAYOUTS = (
     "cover",
@@ -692,8 +692,8 @@ def estimate_block_height(
         return total or 0.4
     if t == "code":
         lines = (block.get("code") or "").split("\n") or [""]
-        longest = max((text_width_em(ln) for ln in lines), default=10)
-        code_size = min(size * 0.72, max(8.0, max(1.0, width - 0.7) * 72.0 / (max(longest, 1) * 0.62)))
+        longest = max((code_line_em(ln) for ln in lines), default=10)
+        code_size = min(size * 0.72, max(8.0, max(1.0, width - 0.7) * 72.0 / max(longest, 1)))
         return len(lines) * code_size * 1.42 / 72.0 + 0.52 + (0.34 if block.get("caption") else 0)
     if t == "table":
         rows = len(block.get("rows") or []) + (1 if block.get("header") else 0)
